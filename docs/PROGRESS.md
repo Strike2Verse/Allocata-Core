@@ -6,8 +6,8 @@
 - Phase 4 complete
 - Phase 5 complete
 - Phase 6 complete
-- Phase 7 planned
-- Next: Phase 7 step 1 (JPA dependency and settings)
+- Phase 7 complete
+- Next: plan Phase 8 (response format, errors, correlation and trace IDs)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -69,15 +69,15 @@ The outbox records events to publish later, and the ledger records money as doub
 
 ## Phase 7: Entities, repositories and seed data
 The app starts reading and writing the tables from Java. Flyway still owns the schema, so Hibernate only checks that the entities match it. The seed is fake demo data and loads only when asked.
-- [ ] Add Spring Data JPA with Hibernate set to `validate`, so it never changes the schema
-- [ ] Entities for `tenants`, `users`, `events` and `seats` (`Seat` keeps its `version` for optimistic locking)
-- [ ] Entities for `seat_holds`, `orders` and `waitlist_entries`
-- [ ] Entities for `outbox_events` (`payload` as `jsonb`) and `ledger_entries` (insert-only, the database blocks changes)
-- [ ] Repositories with only the lookups the next phases need (seats by event, the active hold on a seat, pending outbox events)
-- [ ] Repository tests with Testcontainers: real saves and queries on the migrated database
-- [ ] Demo seed data (fake tenants, buyers, events and seats) that loads only with a `demo` profile
-- [ ] Test that the seed loads and respects the database rules
-- [ ] Update this file with what was built and any decisions
+- [x] Add Spring Data JPA with Hibernate set to `validate`, so it never changes the schema (`spring-boot-starter-data-jpa` replaces `spring-boot-starter-jdbc`, `ddl-auto: validate`, `open-in-view: false` so a web request does not hold a connection from the small pool)
+- [x] Entities for `tenants`, `users`, `events` and `seats` (`Seat` keeps its `version` for optimistic locking) (one package per feature, foreign keys as plain UUID ids, roles and statuses as enums stored as text, `text` and `timestamptz` columns marked explicitly so validation matches, `@Version` on `Seat`)
+- [x] Entities for `seat_holds`, `orders` and `waitlist_entries` (`Order` has the entity name `TicketOrder` because ORDER is a keyword in JPA queries; new rows start as ACTIVE, PENDING and WAITING like the database defaults)
+- [x] Entities for `outbox_events` (`payload` as `jsonb`) and `ledger_entries` (insert-only, the database blocks changes) (payload is raw JSON text cast with `?::jsonb` on write; `LedgerEntry` is `@Immutable` so Hibernate never sends updates)
+- [x] Repositories with only the lookups the next phases need (seats by event, the active hold on a seat, pending outbox events) (9 repositories with derived queries only; lookups reachable from the API include the tenant id; `LedgerEntryRepository` extends the base `Repository`, so it has no update or delete methods)
+- [x] Repository tests with Testcontainers: real saves and queries on the migrated database (`RepositoriesTest`, 16 tests with `@DataJpaTest` on a throwaway `postgres:16-alpine` container: tenant scoping, ordering, counts, expired holds, the jsonb payload round trip and invalid JSON, and ledger pairs committed for real so a balanced pair is saved and an unbalanced pair fails with `LG002`)
+- [x] Demo seed data (fake tenants, buyers, events and seats) that loads only with a `demo` profile (`DemoSeedRunner`: 2 tenants, each with 1 admin, 3 buyers, 1 DRAFT event and 10 seats, A1 to A5 at 5000 and B1 to B5 at 3000 cents; skips a tenant whose slug already exists; all emails use `example.com`)
+- [x] Test that the seed loads and respects the database rules (`DemoSeedTest`, 6 tests: tenants, users, events, seats and prices as expected, running again adds nothing, and the seed is not created without the `demo` profile)
+- [x] Update this file with what was built and any decisions (Phase 7 built: JPA setup, 9 entities, 9 repositories and the demo seed; 74 tests pass in total; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -125,5 +125,13 @@ The app starts reading and writing the tables from Java. Flyway still owns the s
   get the lookups the next phases need. The master plan's library and lab equipment seeds become one
   ticketing demo seed. It loads only with a `demo` profile, so tests and real setups stay clean, and
   every value is fake (for example `buyer1@example.com`).
+- Entities use plain UUID ids for foreign keys, not JPA relations, so every query stays visible and nothing
+  loads behind the scenes. Relations can be added later where they help.
+- `createdAt` is set by each entity constructor; the database default stays as a backup for rows written by SQL.
+- Demo events stay DRAFT until event status changes exist (the state machine phase).
+- Optimistic locking on seats is mapped (`@Version`) but not tested yet, because nothing changes a seat yet.
+  It is tested with the hold logic and the concurrency tests in Phases 13 and 14.
+- Repository and seed tests use `@DataJpaTest` with Testcontainers and only need the Docker engine.
+  `AllocataCoreApplicationTests` starts the whole app and still needs the compose stack.
 - Hold expiry, converting a hold into an order and promoting from the waitlist are not built yet. These
   tables only store the data and enforce the basic rules.
