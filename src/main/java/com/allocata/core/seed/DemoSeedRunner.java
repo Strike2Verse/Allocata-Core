@@ -1,0 +1,86 @@
+package com.allocata.core.seed;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.allocata.core.event.Event;
+import com.allocata.core.event.EventRepository;
+import com.allocata.core.seat.Seat;
+import com.allocata.core.seat.SeatRepository;
+import com.allocata.core.tenant.Tenant;
+import com.allocata.core.tenant.TenantRepository;
+import com.allocata.core.user.User;
+import com.allocata.core.user.UserRepository;
+import com.allocata.core.user.UserRole;
+
+/**
+ * Loads fake demo data when the app starts with the "demo" profile, and never otherwise.
+ * Running it again does nothing, because it skips a tenant whose slug already exists.
+ * All values are made up; emails use the reserved example.com domain.
+ */
+@Component
+@Profile("demo")
+public class DemoSeedRunner implements ApplicationRunner {
+
+	private static final Logger log = LoggerFactory.getLogger(DemoSeedRunner.class);
+
+	static final String[] ROWS = { "A", "B" };
+	static final int SEATS_PER_ROW = 5;
+	static final int BUYERS_PER_TENANT = 3;
+
+	private final TenantRepository tenants;
+	private final UserRepository users;
+	private final EventRepository events;
+	private final SeatRepository seats;
+
+	public DemoSeedRunner(TenantRepository tenants, UserRepository users, EventRepository events,
+			SeatRepository seats) {
+		this.tenants = tenants;
+		this.users = users;
+		this.events = events;
+		this.seats = seats;
+	}
+
+	@Override
+	@Transactional
+	public void run(ApplicationArguments args) {
+		seedTenant("Demo Arena", "demo-arena", "arena", "Demo Rock Night", "Demo Arena Hall");
+		seedTenant("Demo Theatre", "demo-theatre", "theatre", "Demo Play", "Demo Theatre Stage");
+	}
+
+	private void seedTenant(String name, String slug, String emailPrefix, String eventName, String venue) {
+		if (tenants.findBySlug(slug).isPresent()) {
+			log.info("Demo seed: tenant {} already exists, skipping", slug);
+			return;
+		}
+
+		Tenant tenant = tenants.save(new Tenant(name, slug));
+
+		users.save(new User(tenant.getId(), emailPrefix + "-admin@example.com", UserRole.ADMIN));
+		for (int i = 1; i <= BUYERS_PER_TENANT; i++) {
+			users.save(new User(tenant.getId(), emailPrefix + "-buyer" + i + "@example.com", UserRole.BUYER));
+		}
+
+		Event event = events.save(new Event(tenant.getId(), eventName, venue,
+				Instant.now().plus(30, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS)));
+
+		// Row A costs more than row B. Prices are whole cents.
+		for (String row : ROWS) {
+			int priceCents = row.equals("A") ? 5000 : 3000;
+			for (int number = 1; number <= SEATS_PER_ROW; number++) {
+				seats.save(new Seat(tenant.getId(), event.getId(), row + number, priceCents));
+			}
+		}
+
+		log.info("Demo seed: created tenant {} with 1 admin, {} buyers, 1 event and {} seats",
+				slug, BUYERS_PER_TENANT, ROWS.length * SEATS_PER_ROW);
+	}
+}
