@@ -7,8 +7,8 @@
 - Phase 5 complete
 - Phase 6 complete
 - Phase 7 complete
-- Phase 8 planned
-- Next: Phase 8 step 1 (response envelope)
+- Phase 8 complete
+- Next: plan Phase 9 (JWT login and roles)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -82,13 +82,13 @@ The app starts reading and writing the tables from Java. Flyway still owns the s
 
 ## Phase 8: Response format, errors, correlation and trace IDs
 Every response gets one shape and every request gets ids that can be traced, before the first real endpoints arrive in Phases 9 and 10. Tests use MockMvc with a small test-only endpoint and need no database.
-- [ ] Response envelope: `{ "success": true, "data": ..., "trace_id": ... }` and `{ "success": false, "error": { "code", "message" }, "trace_id": ... }`
-- [ ] Error codes with fixed HTTP statuses (VALIDATION_FAILED 400, UNAUTHORIZED 401, FORBIDDEN 403, NOT_FOUND 404, HOLD_ALREADY_EXISTS 409, REQUEST_IN_PROGRESS 409, HOLD_EXPIRED 410, SEATS_SOLD_OUT 422, RATE_LIMITED 429, INTERNAL_ERROR 500) and a global exception handler that turns every error into the envelope
-- [ ] Test that validation errors, app errors and unexpected errors all come back in the error format, with no stack trace leaked
-- [ ] Correlation id filter: read `X-Correlation-ID` or generate one, echo it in the response and add it to every log line of the request
-- [ ] Accept a valid W3C `traceparent` header or create a new one, return it, and use its trace id as `trace_id` in the body
-- [ ] Test that the correlation id and `traceparent` are echoed and `trace_id` matches
-- [ ] Update this file with what was built and any decisions
+- [x] Response envelope: `{ "success": true, "data": ..., "trace_id": ... }` and `{ "success": false, "error": { "code", "message" }, "trace_id": ... }` (`ApiResponse` and `ApiError` records in the `api` package, null fields left out so a success has no `error` and a failure has no `data`)
+- [x] Error codes with fixed HTTP statuses (VALIDATION_FAILED 400, UNAUTHORIZED 401, FORBIDDEN 403, NOT_FOUND 404, HOLD_ALREADY_EXISTS 409, REQUEST_IN_PROGRESS 409, HOLD_EXPIRED 410, SEATS_SOLD_OUT 422, RATE_LIMITED 429, INTERNAL_ERROR 500) and a global exception handler that turns every error into the envelope (`ErrorCode` with 11 codes including METHOD_NOT_ALLOWED 405, `ApiException` for errors thrown on purpose, `GlobalExceptionHandler` for app errors, validation, unreadable JSON, wrong types, missing parameters and headers, unknown URLs and wrong methods; anything else is INTERNAL_ERROR with a generic message and the details only in the server log)
+- [x] Test that validation errors, app errors and unexpected errors all come back in the error format, with no stack trace leaked (`ErrorFormatTest`, 10 tests with `@WebMvcTest` and a test-only controller; a crash returns no message, class name or package to the client)
+- [x] Correlation id filter: read `X-Correlation-ID` or generate one, echo it in the response and add it to every log line of the request (`CorrelationIdFilter` runs first; a caller id is kept only if it is at most 64 letters, digits, dots, dashes or underscores, otherwise a UUID is generated; removed from the logging context when the request ends)
+- [x] Accept a valid W3C `traceparent` header or create a new one, return it, and use its trace id as `trace_id` in the body (`TraceparentFilter` runs second; a valid header keeps the caller's trace id and flags with a new parent id, a missing or invalid one starts a new sampled trace; log lines show `[correlation id trace id]`)
+- [x] Test that the correlation id and `traceparent` are echoed and `trace_id` matches (`RequestIdsTest`, 17 test runs: new, echoed and replaced correlation ids, new and continued traces, six kinds of invalid traceparent, `trace_id` in success and error bodies, and ids cleared from the logging context)
+- [x] Update this file with what was built and any decisions (Phase 8 built: response envelope, error codes and handler, correlation id and traceparent filters; 101 tests pass in total; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -149,5 +149,14 @@ Every response gets one shape and every request gets ids that can be traced, bef
   INTERNAL_ERROR 500 are added. Successful responses use the same envelope as errors. All codes are defined now;
   each is first used in the phase that needs it. Tracing stays two small filters with no new libraries; full
   tracing and JSON logs come in the visibility phase.
+- METHOD_NOT_ALLOWED 405 was added beyond the plan, so a wrong method is not reported as a 500. The 422 status
+  uses `HttpStatus.UNPROCESSABLE_CONTENT`, Spring 7's name for it.
+- Invalid request body fields (Bean Validation) are handled but tested in Phase 10, where the validation
+  library is added.
+- Request ids are kept in one place (`RequestIds`). Forwarding the trace to outgoing calls is wired when the first
+  one exists (RabbitMQ, Phase 23).
+- The health endpoint shows details such as the disk path (`show-details: always`). That is fine locally and is
+  restricted with the security work in Phase 9.
+- Test-only controllers keep full `/test/...` paths on purpose; the editor's common parent path hint is ignored.
 - Hold expiry, converting a hold into an order and promoting from the waitlist are not built yet. These
   tables only store the data and enforce the basic rules.
