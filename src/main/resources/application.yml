@@ -39,9 +39,9 @@ server:
 
 logging:
   pattern:
-    # Adds the request's correlation id to every log line, for example "INFO [3f2a9c1e-...]".
-    # Lines outside a request, like startup, show empty brackets.
-    level: "%5p [%X{correlationId:-}]"
+    # Adds the request's correlation id and trace id to every log line,
+    # for example "INFO [3f2a9c1e-... 4bf92f35...]". Lines outside a request, like startup, show "[ ]".
+    level: "%5p [%X{correlationId:-} %X{traceId:-}]"
 
 management:
   endpoints:
