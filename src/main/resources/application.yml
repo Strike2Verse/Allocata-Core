@@ -37,6 +37,12 @@ spring:
 server:
   port: ${SERVER_PORT:8080}
 
+logging:
+  pattern:
+    # Adds the request's correlation id to every log line, for example "INFO [3f2a9c1e-...]".
+    # Lines outside a request, like startup, show empty brackets.
+    level: "%5p [%X{correlationId:-}]"
+
 management:
   endpoints:
     web:
