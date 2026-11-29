@@ -4,8 +4,8 @@ import jakarta.servlet.http.HttpServletRequest;
 
 /**
  * Where the ids of the current request are kept while it is handled.
- * The correlation id filter stores the correlation id here. The trace filter (added later
- * in Phase 8) stores the trace id; until then it is empty and trace_id is left out of responses.
+ * The correlation id filter stores the correlation id here, and the traceparent filter stores
+ * the trace id, which becomes trace_id in response bodies.
  */
 public final class RequestIds {
 
