@@ -7,7 +7,8 @@
 - Phase 5 complete
 - Phase 6 complete
 - Phase 7 complete
-- Next: plan Phase 8 (response format, errors, correlation and trace IDs)
+- Phase 8 planned
+- Next: Phase 8 step 1 (response envelope)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -79,6 +80,16 @@ The app starts reading and writing the tables from Java. Flyway still owns the s
 - [x] Test that the seed loads and respects the database rules (`DemoSeedTest`, 6 tests: tenants, users, events, seats and prices as expected, running again adds nothing, and the seed is not created without the `demo` profile)
 - [x] Update this file with what was built and any decisions (Phase 7 built: JPA setup, 9 entities, 9 repositories and the demo seed; 74 tests pass in total; decisions are listed under Decisions)
 
+## Phase 8: Response format, errors, correlation and trace IDs
+Every response gets one shape and every request gets ids that can be traced, before the first real endpoints arrive in Phases 9 and 10. Tests use MockMvc with a small test-only endpoint and need no database.
+- [ ] Response envelope: `{ "success": true, "data": ..., "trace_id": ... }` and `{ "success": false, "error": { "code", "message" }, "trace_id": ... }`
+- [ ] Error codes with fixed HTTP statuses (VALIDATION_FAILED 400, UNAUTHORIZED 401, FORBIDDEN 403, NOT_FOUND 404, HOLD_ALREADY_EXISTS 409, REQUEST_IN_PROGRESS 409, HOLD_EXPIRED 410, SEATS_SOLD_OUT 422, RATE_LIMITED 429, INTERNAL_ERROR 500) and a global exception handler that turns every error into the envelope
+- [ ] Test that validation errors, app errors and unexpected errors all come back in the error format, with no stack trace leaked
+- [ ] Correlation id filter: read `X-Correlation-ID` or generate one, echo it in the response and add it to every log line of the request
+- [ ] Accept a valid W3C `traceparent` header or create a new one, return it, and use its trace id as `trace_id` in the body
+- [ ] Test that the correlation id and `traceparent` are echoed and `trace_id` matches
+- [ ] Update this file with what was built and any decisions
+
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
 - Domain: event ticketing. Allocata is the allocation engine, ticketing is its use case.
@@ -133,5 +144,10 @@ The app starts reading and writing the tables from Java. Flyway still owns the s
   It is tested with the hold logic and the concurrency tests in Phases 13 and 14.
 - Repository and seed tests use `@DataJpaTest` with Testcontainers and only need the Docker engine.
   `AllocataCoreApplicationTests` starts the whole app and still needs the compose stack.
+- Phase 8 scope: the library error codes are translated to ticketing (INVENTORY_DEPLETED becomes SEATS_SOLD_OUT,
+  LEASE_ALREADY_HELD becomes HOLD_ALREADY_EXISTS, LEASE_EXPIRED becomes HOLD_EXPIRED), and NOT_FOUND 404 and
+  INTERNAL_ERROR 500 are added. Successful responses use the same envelope as errors. All codes are defined now;
+  each is first used in the phase that needs it. Tracing stays two small filters with no new libraries; full
+  tracing and JSON logs come in the visibility phase.
 - Hold expiry, converting a hold into an order and promoting from the waitlist are not built yet. These
   tables only store the data and enforce the basic rules.
