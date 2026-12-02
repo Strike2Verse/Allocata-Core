@@ -8,7 +8,8 @@
 - Phase 6 complete
 - Phase 7 complete
 - Phase 8 complete
-- Next: plan Phase 9 (JWT login and roles)
+- Phase 9 planned (JWT login and roles)
+- Next: start Phase 9
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -90,6 +91,19 @@ Every response gets one shape and every request gets ids that can be traced, bef
 - [x] Test that the correlation id and `traceparent` are echoed and `trace_id` matches (`RequestIdsTest`, 17 test runs: new, echoed and replaced correlation ids, new and continued traces, six kinds of invalid traceparent, `trace_id` in success and error bodies, and ids cleared from the logging context)
 - [x] Update this file with what was built and any decisions (Phase 8 built: response envelope, error codes and handler, correlation id and traceparent filters; 101 tests pass in total; decisions are listed under Decisions)
 
+## Phase 9: Authentication and roles
+Users can log in and get a signed token, and every request after that is tied to one user and one tenant. Two branches: login first, then the filter and role checks. Tests use fake users only.
+- [ ] Migration `V16` adds `password_hash` to `users` (new migration, applied ones are never edited)
+- [ ] Add Spring Security and BCrypt password hashing, with the JWT signing secret and token lifetime read from `.env` and config
+- [ ] `POST /auth/login` with email and password returns a signed JWT with the user id, tenant id and role as claims (1 hour lifetime, no refresh tokens)
+- [ ] Demo seed gives the fake users a hashed password
+- [ ] Test that a wrong password and an unknown email are both rejected with the same 401 `UNAUTHORIZED` error
+- [ ] JWT filter reads `Authorization: Bearer`, checks the signature and expiry, and sets the logged-in user; a missing or bad token gets 401 in the error format
+- [ ] Resolve the tenant from the token only, never from a header or the request body
+- [ ] Restrict admin routes to `ADMIN` (403 `FORBIDDEN` for others) with one small admin-only test route, since the real admin endpoints come in Phase 10; login and the health check stay open
+- [ ] Test that a `BUYER` cannot call an admin route and an `ADMIN` can
+- [ ] Update this file with what was built and any decisions
+
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
 - Domain: event ticketing. Allocata is the allocation engine, ticketing is its use case.
@@ -160,3 +174,8 @@ Every response gets one shape and every request gets ids that can be traced, bef
 - Test-only controllers keep full `/test/...` paths on purpose; the editor's common parent path hint is ignored.
 - Hold expiry, converting a hold into an order and promoting from the waitlist are not built yet. These
   tables only store the data and enforce the basic rules.
+- Phase 9 scope: JWT through Spring Security's built-in resource-server support (Nimbus) instead of a
+  separate `jjwt` library, so there is one dependency and it matches what many real teams use. The token
+  is signed with an HS256 secret kept in `.env`, never committed. It lives 1 hour and there are no
+  refresh tokens yet. An unknown email and a wrong password return the same 401, so the response does
+  not reveal which emails exist. The role is BUYER, not MEMBER.
