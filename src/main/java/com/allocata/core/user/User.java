@@ -30,6 +30,10 @@ public class User {
 	@Column(nullable = false, columnDefinition = "text")
 	private UserRole role;
 
+	/** BCrypt hash of the password. Null for a user who cannot log in yet. Never the plain password. */
+	@Column(columnDefinition = "text")
+	private String passwordHash;
+
 	@Column(nullable = false, updatable = false, columnDefinition = "timestamptz")
 	private Instant createdAt;
 
@@ -58,6 +62,10 @@ public class User {
 
 	public UserRole getRole() {
 		return role;
+	}
+
+	public String getPasswordHash() {
+		return passwordHash;
 	}
 
 	public Instant getCreatedAt() {
