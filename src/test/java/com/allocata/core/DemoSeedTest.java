@@ -12,6 +12,8 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Import;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -40,7 +42,7 @@ import com.allocata.core.user.UserRole;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("demo")
-@Import(DemoSeedRunner.class)
+@Import({ DemoSeedRunner.class, BCryptPasswordEncoder.class })
 @Testcontainers
 class DemoSeedTest {
 
@@ -77,6 +79,9 @@ class DemoSeedTest {
 	@Autowired
 	private SeatRepository seats;
 
+	@Autowired
+	private PasswordEncoder passwordEncoder;
+
 	@Test
 	void seedCreatesBothDemoTenants() {
 		assertThat(tenants.findAll()).extracting(Tenant::getSlug)
@@ -94,6 +99,14 @@ class DemoSeedTest {
 			assertThat(tenantUsers).filteredOn(user -> user.getRole() == UserRole.BUYER).hasSize(3);
 			assertThat(tenantUsers).allSatisfy(user -> assertThat(user.getEmail()).endsWith("@example.com"));
 		}
+	}
+
+	@Test
+	void everyDemoUserHasABcryptHashOfTheDemoPassword() {
+		assertThat(users.findAll()).isNotEmpty().allSatisfy(user -> {
+			assertThat(user.getPasswordHash()).startsWith("$2").isNotEqualTo(DemoSeedRunner.DEMO_PASSWORD);
+			assertThat(passwordEncoder.matches(DemoSeedRunner.DEMO_PASSWORD, user.getPasswordHash())).isTrue();
+		});
 	}
 
 	@Test

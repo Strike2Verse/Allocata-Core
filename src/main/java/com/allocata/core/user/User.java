@@ -42,9 +42,15 @@ public class User {
 	}
 
 	public User(UUID tenantId, String email, UserRole role) {
+		this(tenantId, email, role, null);
+	}
+
+	/** {@code passwordHash} must already be a BCrypt hash, never the plain password. */
+	public User(UUID tenantId, String email, UserRole role, String passwordHash) {
 		this.tenantId = tenantId;
 		this.email = email;
 		this.role = role;
+		this.passwordHash = passwordHash;
 		this.createdAt = Instant.now();
 	}
 
