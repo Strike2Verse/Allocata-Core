@@ -25,6 +25,7 @@ import com.allocata.core.api.CorrelationIdFilter;
 import com.allocata.core.api.ErrorCode;
 import com.allocata.core.api.RequestIds;
 import com.allocata.core.api.TraceparentFilter;
+import com.allocata.core.security.SecurityConfig;
 import com.jayway.jsonpath.JsonPath;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -36,7 +37,7 @@ import jakarta.servlet.http.HttpServletRequest;
  * Uses a small controller that exists only in this test. No database is needed.
  */
 @WebMvcTest(controllers = RequestIdsTest.TestController.class)
-@Import(RequestIdsTest.TestController.class)
+@Import({ RequestIdsTest.TestController.class, SecurityConfig.class })
 class RequestIdsTest {
 
 	/** The example trace from the W3C specification. */

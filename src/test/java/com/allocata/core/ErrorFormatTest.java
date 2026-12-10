@@ -30,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.allocata.core.api.ApiException;
 import com.allocata.core.api.ApiResponse;
 import com.allocata.core.api.ErrorCode;
+import com.allocata.core.security.SecurityConfig;
 
 /**
  * Sends real requests through the Spring web layer and checks that every kind of
@@ -37,7 +38,7 @@ import com.allocata.core.api.ErrorCode;
  * Uses a small controller that exists only in this test. No database is needed.
  */
 @WebMvcTest(controllers = ErrorFormatTest.TestController.class)
-@Import(ErrorFormatTest.TestController.class)
+@Import({ ErrorFormatTest.TestController.class, SecurityConfig.class })
 class ErrorFormatTest {
 
 	@Autowired

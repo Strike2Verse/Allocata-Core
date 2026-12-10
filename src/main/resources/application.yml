@@ -34,6 +34,12 @@ spring:
     username: ${RABBITMQ_DEFAULT_USER}
     password: ${RABBITMQ_DEFAULT_PASS}
 
+allocata:
+  jwt:
+    # No default for the secret: the app refuses to start without one.
+    secret: ${JWT_SECRET}
+    ttl: ${JWT_TTL_MINUTES:60}m
+
 server:
   port: ${SERVER_PORT:8080}
 
