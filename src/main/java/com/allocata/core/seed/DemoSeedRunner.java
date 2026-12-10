@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,13 +25,17 @@ import com.allocata.core.user.UserRole;
 /**
  * Loads fake demo data when the app starts with the "demo" profile, and never otherwise.
  * Running it again does nothing, because it skips a tenant whose slug already exists.
- * All values are made up; emails use the reserved example.com domain.
+ * All values are made up; emails use the reserved example.com domain, and every demo user
+ * has the same fake password, {@link #DEMO_PASSWORD}, stored only as a BCrypt hash.
  */
 @Component
 @Profile("demo")
 public class DemoSeedRunner implements ApplicationRunner {
 
 	private static final Logger log = LoggerFactory.getLogger(DemoSeedRunner.class);
+
+	/** The shared fake password of every demo user. It only exists when the demo profile is on. */
+	public static final String DEMO_PASSWORD = "demo-password";
 
 	static final String[] ROWS = { "A", "B" };
 	static final int SEATS_PER_ROW = 5;
@@ -40,13 +45,15 @@ public class DemoSeedRunner implements ApplicationRunner {
 	private final UserRepository users;
 	private final EventRepository events;
 	private final SeatRepository seats;
+	private final PasswordEncoder passwordEncoder;
 
 	public DemoSeedRunner(TenantRepository tenants, UserRepository users, EventRepository events,
-			SeatRepository seats) {
+			SeatRepository seats, PasswordEncoder passwordEncoder) {
 		this.tenants = tenants;
 		this.users = users;
 		this.events = events;
 		this.seats = seats;
+		this.passwordEncoder = passwordEncoder;
 	}
 
 	@Override
@@ -64,9 +71,11 @@ public class DemoSeedRunner implements ApplicationRunner {
 
 		Tenant tenant = tenants.save(new Tenant(name, slug));
 
-		users.save(new User(tenant.getId(), emailPrefix + "-admin@example.com", UserRole.ADMIN));
+		users.save(new User(tenant.getId(), emailPrefix + "-admin@example.com", UserRole.ADMIN,
+				passwordEncoder.encode(DEMO_PASSWORD)));
 		for (int i = 1; i <= BUYERS_PER_TENANT; i++) {
-			users.save(new User(tenant.getId(), emailPrefix + "-buyer" + i + "@example.com", UserRole.BUYER));
+			users.save(new User(tenant.getId(), emailPrefix + "-buyer" + i + "@example.com", UserRole.BUYER,
+					passwordEncoder.encode(DEMO_PASSWORD)));
 		}
 
 		Event event = events.save(new Event(tenant.getId(), eventName, venue,
