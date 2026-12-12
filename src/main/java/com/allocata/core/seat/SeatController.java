@@ -1,17 +1,21 @@
 package com.allocata.core.seat;
 
-import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.allocata.core.api.ApiResponse;
+import com.allocata.core.api.PageQuery;
+import com.allocata.core.api.PageResponse;
 import com.allocata.core.api.RequestIds;
 import com.allocata.core.security.CurrentUser;
 
@@ -21,6 +25,8 @@ import jakarta.validation.Valid;
 /** The seat endpoints of an event. Adding is under {@code /admin}, so only admins can do it. */
 @RestController
 public class SeatController {
+
+	private static final Map<String, String> SORT_FIELDS = Map.of("label", "label", "price_cents", "priceCents");
 
 	private final SeatService seatService;
 
@@ -36,9 +42,13 @@ public class SeatController {
 	}
 
 	@GetMapping("/events/{eventId}/seats")
-	public ApiResponse<List<SeatResponse>> list(CurrentUser user, @PathVariable UUID eventId,
+	public ApiResponse<PageResponse<SeatResponse>> list(CurrentUser user, @PathVariable UUID eventId,
+			@RequestParam(defaultValue = "0") int page,
+			@RequestParam(defaultValue = PageQuery.DEFAULT_SIZE) int size,
+			@RequestParam(defaultValue = "label") String sort,
 			HttpServletRequest http) {
-		return ApiResponse.ok(seatService.list(user, eventId), RequestIds.traceId(http));
+		Pageable pageable = PageQuery.of(page, size, sort, SORT_FIELDS);
+		return ApiResponse.ok(seatService.list(user, eventId, pageable), RequestIds.traceId(http));
 	}
 
 }

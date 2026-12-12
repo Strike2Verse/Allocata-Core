@@ -1,12 +1,14 @@
 package com.allocata.core.event;
 
-import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import com.allocata.core.api.ApiException;
 import com.allocata.core.api.ErrorCode;
+import com.allocata.core.api.PageResponse;
 import com.allocata.core.security.CurrentUser;
 import com.allocata.core.user.UserRole;
 
@@ -28,12 +30,11 @@ public class EventService {
 		return EventResponse.from(events.save(event));
 	}
 
-	/** The soonest event comes first. */
-	public List<EventResponse> list(CurrentUser user) {
-		List<Event> found = user.role() == UserRole.ADMIN
-				? events.findByTenantIdOrderByStartsAt(user.tenantId())
-				: events.findByTenantIdAndStatusNotOrderByStartsAt(user.tenantId(), EventStatus.DRAFT);
-		return found.stream().map(EventResponse::from).toList();
+	public PageResponse<EventResponse> list(CurrentUser user, Pageable pageable) {
+		Page<Event> found = user.role() == UserRole.ADMIN
+				? events.findByTenantId(user.tenantId(), pageable)
+				: events.findByTenantIdAndStatusNot(user.tenantId(), EventStatus.DRAFT, pageable);
+		return PageResponse.from(found, EventResponse::from);
 	}
 
 	/**

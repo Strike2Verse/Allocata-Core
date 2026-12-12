@@ -1,13 +1,14 @@
 package com.allocata.core.seat;
 
-import java.util.List;
 import java.util.UUID;
 
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import com.allocata.core.api.ApiException;
 import com.allocata.core.api.ErrorCode;
+import com.allocata.core.api.PageResponse;
 import com.allocata.core.event.EventService;
 import com.allocata.core.security.CurrentUser;
 
@@ -41,11 +42,9 @@ public class SeatService {
 		}
 	}
 
-	/** Ordered by label. */
-	public List<SeatResponse> list(CurrentUser user, UUID eventId) {
+	public PageResponse<SeatResponse> list(CurrentUser user, UUID eventId, Pageable pageable) {
 		events.get(user, eventId);
-		return seats.findByTenantIdAndEventIdOrderByLabel(user.tenantId(), eventId).stream()
-				.map(SeatResponse::from)
-				.toList();
+		return PageResponse.from(seats.findByTenantIdAndEventId(user.tenantId(), eventId, pageable),
+				SeatResponse::from);
 	}
 }
