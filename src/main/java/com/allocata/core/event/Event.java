@@ -53,6 +53,11 @@ public class Event {
 		this.createdAt = Instant.now();
 	}
 
+	/** Used only by the demo seed for now. The state machine phase adds the real status rules. */
+	public void putOnSale() {
+		this.status = EventStatus.ON_SALE;
+	}
+
 	public UUID getId() {
 		return id;
 	}

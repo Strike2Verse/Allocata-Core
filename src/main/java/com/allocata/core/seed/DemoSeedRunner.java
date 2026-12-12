@@ -59,11 +59,14 @@ public class DemoSeedRunner implements ApplicationRunner {
 	@Override
 	@Transactional
 	public void run(ApplicationArguments args) {
-		seedTenant("Demo Arena", "demo-arena", "arena", "Demo Rock Night", "Demo Arena Hall");
-		seedTenant("Demo Theatre", "demo-theatre", "theatre", "Demo Play", "Demo Theatre Stage");
+		seedTenant("Demo Arena", "demo-arena", "arena", "Demo Arena Hall",
+				"Demo Rock Night", "Demo Jazz Evening");
+		seedTenant("Demo Theatre", "demo-theatre", "theatre", "Demo Theatre Stage",
+				"Demo Play", "Demo Comedy Show");
 	}
 
-	private void seedTenant(String name, String slug, String emailPrefix, String eventName, String venue) {
+	private void seedTenant(String name, String slug, String emailPrefix, String venue, String draftEventName,
+			String onSaleEventName) {
 		if (tenants.findBySlug(slug).isPresent()) {
 			log.info("Demo seed: tenant {} already exists, skipping", slug);
 			return;
@@ -78,18 +81,28 @@ public class DemoSeedRunner implements ApplicationRunner {
 					passwordEncoder.encode(DEMO_PASSWORD)));
 		}
 
-		Event event = events.save(new Event(tenant.getId(), eventName, venue,
-				Instant.now().plus(30, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS)));
+		// Buyers cannot see drafts, so each tenant also gets one event that is on sale.
+		seedSeats(events.save(newEvent(tenant, draftEventName, venue, 30)));
+		Event onSale = newEvent(tenant, onSaleEventName, venue, 45);
+		onSale.putOnSale();
+		seedSeats(events.save(onSale));
 
+		log.info("Demo seed: created tenant {} with 1 admin, {} buyers, 2 events and {} seats per event",
+				slug, BUYERS_PER_TENANT, ROWS.length * SEATS_PER_ROW);
+	}
+
+	private static Event newEvent(Tenant tenant, String name, String venue, int daysFromNow) {
+		return new Event(tenant.getId(), name, venue,
+				Instant.now().plus(daysFromNow, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS));
+	}
+
+	private void seedSeats(Event event) {
 		// Row A costs more than row B. Prices are whole cents.
 		for (String row : ROWS) {
 			int priceCents = row.equals("A") ? 5000 : 3000;
 			for (int number = 1; number <= SEATS_PER_ROW; number++) {
-				seats.save(new Seat(tenant.getId(), event.getId(), row + number, priceCents));
+				seats.save(new Seat(event.getTenantId(), event.getId(), row + number, priceCents));
 			}
 		}
-
-		log.info("Demo seed: created tenant {} with 1 admin, {} buyers, 1 event and {} seats",
-				slug, BUYERS_PER_TENANT, ROWS.length * SEATS_PER_ROW);
 	}
 }

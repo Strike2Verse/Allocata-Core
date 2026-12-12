@@ -110,15 +110,15 @@ class DemoSeedTest {
 	}
 
 	@Test
-	void eachTenantHasOneDraftEventInTheFuture() {
+	void eachTenantHasOneDraftAndOneOnSaleEventInTheFuture() {
 		for (Tenant tenant : tenants.findAll()) {
 			List<Event> tenantEvents = events.findAll().stream()
 					.filter(event -> event.getTenantId().equals(tenant.getId()))
 					.toList();
 
-			assertThat(tenantEvents).hasSize(1);
-			assertThat(tenantEvents.get(0).getStatus()).isEqualTo(EventStatus.DRAFT);
-			assertThat(tenantEvents.get(0).getStartsAt()).isAfter(Instant.now());
+			assertThat(tenantEvents).extracting(Event::getStatus)
+					.containsExactlyInAnyOrder(EventStatus.DRAFT, EventStatus.ON_SALE);
+			assertThat(tenantEvents).allSatisfy(event -> assertThat(event.getStartsAt()).isAfter(Instant.now()));
 		}
 	}
 
@@ -147,8 +147,8 @@ class DemoSeedTest {
 
 		assertThat(tenants.count()).isEqualTo(tenantCount).isEqualTo(2);
 		assertThat(users.count()).isEqualTo(userCount).isEqualTo(8);
-		assertThat(events.count()).isEqualTo(eventCount).isEqualTo(2);
-		assertThat(seats.count()).isEqualTo(seatCount).isEqualTo(20);
+		assertThat(events.count()).isEqualTo(eventCount).isEqualTo(4);
+		assertThat(seats.count()).isEqualTo(seatCount).isEqualTo(40);
 	}
 
 	@Test
