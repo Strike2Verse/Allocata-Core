@@ -5,7 +5,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -15,12 +14,16 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 import com.allocata.core.api.ApiException;
 import com.allocata.core.api.ErrorCode;
+import com.allocata.core.user.UserRole;
 
 import jakarta.servlet.DispatcherType;
 
@@ -28,7 +31,7 @@ import jakarta.servlet.DispatcherType;
  * Security setup. Every request needs a valid token in {@code Authorization: Bearer ...},
  * except logging in and the health check. Spring Security's own resource-server filter reads
  * the token, checks its signature and expiry, and sets the logged-in user for the request.
- * The admin-only rules come in a later step of Phase 9.
+ * Routes under {@code /admin} also need the {@code ADMIN} role.
  */
 @Configuration
 @EnableWebSecurity
@@ -46,6 +49,17 @@ public class SecurityConfig {
 		return NimbusJwtDecoder.withSecretKey(properties.signingKey()).macAlgorithm(MacAlgorithm.HS256).build();
 	}
 
+	/** Turns the token's role claim into the authority that {@code hasRole} checks, like ROLE_ADMIN. */
+	private static JwtAuthenticationConverter roleConverter() {
+		JwtGrantedAuthoritiesConverter authorities = new JwtGrantedAuthoritiesConverter();
+		authorities.setAuthoritiesClaimName(TokenService.ROLE_CLAIM);
+		authorities.setAuthorityPrefix("ROLE_");
+
+		JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+		converter.setJwtGrantedAuthoritiesConverter(authorities);
+		return converter;
+	}
+
 	@Bean
 	SecurityFilterChain securityFilterChain(HttpSecurity http,
 			@Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) throws Exception {
@@ -55,6 +69,10 @@ public class SecurityConfig {
 			response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
 			errors.resolveException(request, response, null, new ApiException(ErrorCode.UNAUTHORIZED));
 		};
+
+		// A valid token without the needed role: the caller is known, but not allowed.
+		AccessDeniedHandler forbidden = (request, response, exception) -> errors.resolveException(request, response,
+				null, new ApiException(ErrorCode.FORBIDDEN));
 
 		http
 				// The token is sent in a header, not a cookie, so CSRF protection does not apply.
@@ -66,11 +84,15 @@ public class SecurityConfig {
 						.requestMatchers(HttpMethod.POST, "/auth/login").permitAll()
 						.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
 						.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+						.requestMatchers("/admin/**").hasRole(UserRole.ADMIN.name())
 						.anyRequest().authenticated())
 				.oauth2ResourceServer(server -> server
-						.jwt(Customizer.withDefaults())
-						.authenticationEntryPoint(unauthorized))
-				.exceptionHandling(handling -> handling.authenticationEntryPoint(unauthorized));
+						.jwt(jwt -> jwt.jwtAuthenticationConverter(roleConverter()))
+						.authenticationEntryPoint(unauthorized)
+						.accessDeniedHandler(forbidden))
+				.exceptionHandling(handling -> handling
+						.authenticationEntryPoint(unauthorized)
+						.accessDeniedHandler(forbidden));
 		return http.build();
 	}
 
