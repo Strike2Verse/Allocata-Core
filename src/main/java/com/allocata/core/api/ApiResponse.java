@@ -3,6 +3,8 @@ package com.allocata.core.api;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 /**
  * The one shape every API response uses.
  * Success: { "success": true, "data": ..., "trace_id": "..." }
@@ -13,7 +15,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 public record ApiResponse<T>(
 		boolean success,
 		T data,
-		ApiError error,
+		@Schema(hidden = true) ApiError error, // failures are described separately
 		@JsonProperty("trace_id") String traceId) {
 
 	public static <T> ApiResponse<T> ok(T data, String traceId) {
