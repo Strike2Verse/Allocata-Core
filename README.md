@@ -6,6 +6,8 @@ seat to exactly one buyer, holds it for 10 minutes during checkout,
 moves unpaid seats to a fair waitlist, delivers every event reliably
 and records every payment in a balanced double-entry ledger.
 
+> This describes the goal. See [Status](#status) for what is built today.
+
 ## Problem Statement
 
 When thousands of buyers try to get the same seats at the same moment, naive
@@ -50,8 +52,9 @@ git clone https://github.com/Strike2Verse/Allocata-Core.git
 cd Allocata-Core
 cp .env.example .env
 ```
-Replace every `change_me` in `.env` with your own password. `.env` is
-ignored by Git and must never be committed.
+Replace every `change_me` in `.env` with your own value: a password, or for
+`JWT_SECRET` a random string of at least 32 characters (the app does not start
+with a shorter one). `.env` is ignored by Git and must never be committed.
 
 PostgreSQL and RabbitMQ create their users from `.env` on first start only.
 To change a password later, reset the data with `docker compose down -v`.
@@ -98,8 +101,9 @@ first start Flyway creates its history table and applies the migrations in
 queries, and Flyway connects straight to PostgreSQL.
 
 Check that it works by opening http://localhost:8080/actuator/health. The
-overall `status` and the `db`, `redis` and `rabbit` components should all
-be `UP`. To use another port, set `SERVER_PORT` in `.env`.
+`status` should be `UP`, which means the database, Redis and RabbitMQ are all
+reachable. No details are shown, because the page needs no login. To use
+another port, set `SERVER_PORT` in `.env`.
 
 To see what Flyway applied:
 ```sh
@@ -122,10 +126,16 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 2 (Spring Boot app connected to the stack) is
-complete. The local Docker Compose stack (PostgreSQL, PgBouncer, Redis,
-RabbitMQ) runs, and the app connects to all of it with an empty Flyway
-baseline. No ticketing features yet.
+**Current phase:** Phase 9 (authentication and roles) is complete. Built and
+tested so far:
+- the database schema (tenants, users, events, seats, holds, orders, waitlist,
+  outbox and ledger), with its booking and ledger rules enforced by the database
+- one API response and error format, with correlation and trace ids
+- password login with a signed token (JWT), the tenant taken from the token, and
+  admin-only routes
+
+Seat holding, payments and event delivery are not built yet. Next: Phase 10,
+the event and seat endpoints.
 
 The full checklist, the current step and the decisions made along the way
 live in [docs/PROGRESS.md](docs/PROGRESS.md).

@@ -56,5 +56,6 @@ management:
         include: health
   endpoint:
     health:
-      # Local development only: switch to when-authorized before deploying.
-      show-details: always
+      # The health check is open to everyone, so it answers only UP or DOWN. Details such as
+      # versions and disk paths would help an attacker.
+      show-details: never
