@@ -16,6 +16,7 @@ import com.allocata.core.api.RequestIds;
 import com.allocata.core.security.CurrentUser;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 
 /**
  * The event endpoints. Creating is under {@code /admin}, so the security rule already limits it
@@ -32,7 +33,7 @@ public class EventController {
 
 	@PostMapping("/admin/events")
 	@ResponseStatus(HttpStatus.CREATED)
-	public ApiResponse<EventResponse> create(CurrentUser user, @RequestBody CreateEventRequest request,
+	public ApiResponse<EventResponse> create(CurrentUser user, @Valid @RequestBody CreateEventRequest request,
 			HttpServletRequest http) {
 		return ApiResponse.ok(eventService.create(user, request), RequestIds.traceId(http));
 	}

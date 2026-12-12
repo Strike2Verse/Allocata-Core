@@ -1,5 +1,6 @@
 package com.allocata.core.api;
 
+import java.util.Locale;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -38,7 +39,7 @@ public class GlobalExceptionHandler {
 	ResponseEntity<ApiResponse<Void>> handleInvalidBody(MethodArgumentNotValidException e,
 			HttpServletRequest request) {
 		String message = e.getBindingResult().getFieldErrors().stream()
-				.map(error -> error.getField() + ": " + error.getDefaultMessage())
+				.map(error -> jsonName(error.getField()) + ": " + error.getDefaultMessage())
 				.collect(Collectors.joining("; "));
 		return respond(ErrorCode.VALIDATION_FAILED,
 				message.isEmpty() ? ErrorCode.VALIDATION_FAILED.defaultMessage() : message, request);
@@ -97,6 +98,11 @@ public class GlobalExceptionHandler {
 	ResponseEntity<ApiResponse<Void>> handleUnexpected(Exception e, HttpServletRequest request) {
 		log.error("Unexpected error, trace_id={}", RequestIds.traceId(request), e);
 		return respond(ErrorCode.INTERNAL_ERROR, ErrorCode.INTERNAL_ERROR.defaultMessage(), request);
+	}
+
+	/** The API's JSON names are snake_case, so report "starts_at" rather than the Java "startsAt". */
+	private static String jsonName(String field) {
+		return field.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase(Locale.ROOT);
 	}
 
 	private static ResponseEntity<ApiResponse<Void>> respond(ErrorCode code, String message,
