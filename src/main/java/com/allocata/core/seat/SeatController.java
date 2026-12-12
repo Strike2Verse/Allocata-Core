@@ -16,6 +16,7 @@ import com.allocata.core.api.RequestIds;
 import com.allocata.core.security.CurrentUser;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 
 /** The seat endpoints of an event. Adding is under {@code /admin}, so only admins can do it. */
 @RestController
@@ -30,7 +31,7 @@ public class SeatController {
 	@PostMapping("/admin/events/{eventId}/seats")
 	@ResponseStatus(HttpStatus.CREATED)
 	public ApiResponse<SeatResponse> create(CurrentUser user, @PathVariable UUID eventId,
-			@RequestBody CreateSeatRequest request, HttpServletRequest http) {
+			@Valid @RequestBody CreateSeatRequest request, HttpServletRequest http) {
 		return ApiResponse.ok(seatService.create(user, eventId, request), RequestIds.traceId(http));
 	}
 
