@@ -8,8 +8,8 @@
 - Phase 6 complete
 - Phase 7 complete
 - Phase 8 complete
-- Phase 9 planned (JWT login and roles)
-- Next: start Phase 9
+- Phase 9 complete
+- Next: plan Phase 10 (catalog endpoints, validation, pagination, OpenAPI)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -93,16 +93,16 @@ Every response gets one shape and every request gets ids that can be traced, bef
 
 ## Phase 9: Authentication and roles
 Users can log in and get a signed token, and every request after that is tied to one user and one tenant. Two branches: login first, then the filter and role checks. Tests use fake users only.
-- [ ] Migration `V16` adds `password_hash` to `users` (new migration, applied ones are never edited)
-- [ ] Add Spring Security and BCrypt password hashing, with the JWT signing secret and token lifetime read from `.env` and config
-- [ ] `POST /auth/login` with email and password returns a signed JWT with the user id, tenant id and role as claims (1 hour lifetime, no refresh tokens)
-- [ ] Demo seed gives the fake users a hashed password
-- [ ] Test that a wrong password and an unknown email are both rejected with the same 401 `UNAUTHORIZED` error
-- [ ] JWT filter reads `Authorization: Bearer`, checks the signature and expiry, and sets the logged-in user; a missing or bad token gets 401 in the error format
-- [ ] Resolve the tenant from the token only, never from a header or the request body
-- [ ] Restrict admin routes to `ADMIN` (403 `FORBIDDEN` for others) with one small admin-only test route, since the real admin endpoints come in Phase 10; login and the health check stay open
-- [ ] Test that a `BUYER` cannot call an admin route and an `ADMIN` can
-- [ ] Update this file with what was built and any decisions
+- [x] Migration `V16` adds `password_hash` to `users` (new migration, applied ones are never edited) (`V16__add_password_hash_to_users`, nullable so existing rows stay valid)
+- [x] Add Spring Security and BCrypt password hashing, with the JWT signing secret and token lifetime read from `.env` and config (`SecurityConfig` has a BCrypt `PasswordEncoder`; `JwtProperties` reads `JWT_SECRET` and `JWT_TTL_MINUTES`, and the app does not start with a secret shorter than 32 bytes)
+- [x] `POST /auth/login` with email and password returns a signed JWT with the user id, tenant id and role as claims (1 hour lifetime, no refresh tokens) (`AuthController`, `AuthService` and `TokenService` in HS256; a blank email or password is `VALIDATION_FAILED`)
+- [x] Demo seed gives the fake users a hashed password (`DemoSeedRunner` stores a BCrypt hash of the fake password `demo-password` for every demo user; `DemoSeedTest` now has 7 tests)
+- [x] Test that a wrong password and an unknown email are both rejected with the same 401 `UNAUTHORIZED` error (`LoginTest`, 7 tests: also a user with no password, an email shared by two tenants, missing fields, and the claims of a good token)
+- [x] JWT filter reads `Authorization: Bearer`, checks the signature and expiry, and sets the logged-in user; a missing or bad token gets 401 in the error format (Spring Security's resource-server filter, not a custom one; only `POST /auth/login` and `/actuator/health` are open; `JwtAuthTest`, 6 tests: good, missing, broken, expired and wrongly signed tokens)
+- [x] Resolve the tenant from the token only, never from a header or the request body (controllers take a `CurrentUser` parameter, filled by `CurrentUserResolver` from the verified token; `CurrentUserTest`, 3 tests)
+- [x] Restrict admin routes to `ADMIN` (403 `FORBIDDEN` for others) with one small admin-only test route, since the real admin endpoints come in Phase 10; login and the health check stay open (`/admin/**` needs the `ADMIN` role from the token; the test route is `GET /admin/ping`)
+- [x] Test that a `BUYER` cannot call an admin route and an `ADMIN` can (`AdminRouteTest`, 3 tests: `ADMIN` gets through, `BUYER` gets 403, no token gets 401)
+- [x] Update this file with what was built and any decisions (Phase 9 built: password login, signed tokens, tenant and role taken from the token, admin-only routes; 121 tests pass in total; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -179,3 +179,12 @@ Users can log in and get a signed token, and every request after that is tied to
   is signed with an HS256 secret kept in `.env`, never committed. It lives 1 hour and there are no
   refresh tokens yet. An unknown email and a wrong password return the same 401, so the response does
   not reveal which emails exist. The role is BUYER, not MEMBER.
+- Login takes only an email and password. The same email can exist in two tenants; such a login is rejected with
+  the usual 401 instead of guessing. A tenant slug in the login body can be added if that is ever needed. There is
+  no sign-up endpoint; the only users are the ones the demo seed creates.
+- The tenant of a request comes only from the token (`CurrentUser`). Every Phase 10 query must filter by it.
+- Admin endpoints go under `/admin/`, where one rule protects them all. `GET /admin/ping` can be removed once real
+  admin endpoints exist.
+- A token cannot be cancelled before it expires, so a role change takes effect at the next login.
+- Still open: the health endpoint is public and shows details (`show-details: always`). It was meant to be
+  restricted in Phase 9, and must be before any deployment.
