@@ -10,7 +10,7 @@
 - Phase 8 complete
 - Phase 9 complete
 - Phase 10 complete
-- Next: plan Phase 11 (Redis basics and stock seeding)
+- Next: Phase 11, step 1 (Redis key names)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -116,6 +116,13 @@ Admins create events and seats, and logged-in users read them. Every query filte
 - [x] Describe the endpoints and error codes (summaries and groups on the endpoints, error responses added by `OpenApiErrorResponses`, an error code table in the README; `OpenApiTest`, 5 tests)
 - [x] Update this file with what was built and any decisions (Phase 10 built: event and seat endpoints with validation and pagination, and the API description; 138 tests pass in total; decisions are listed under Decisions)
 
+## Phase 11: Redis basics and stock seeding
+The first part of the leasing core. Redis gets a copy of the free seats, so the next phase can check and take one in a single step. PostgreSQL stays the durable record. Nobody can hold a seat yet.
+- [ ] Name the Redis keys for the free seats of an event, including the tenant and the event
+- [ ] When the app starts, load the ids of the AVAILABLE seats of ON_SALE events into Redis
+- [ ] Test with a throwaway Redis container that Redis matches the database, that loading twice changes nothing, and that DRAFT events are not loaded
+- [ ] Update this file with what was built and any decisions
+
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
 - Domain: event ticketing. Allocata is the allocation engine, ticketing is its use case.
@@ -213,3 +220,5 @@ Admins create events and seats, and logged-in users read them. Every query filte
 - The demo seed skips tenants that exist, so a database seeded by an older version keeps its old data. Reset the local
   data with `docker compose down -v` to seed again.
 - There is still no sign-up endpoint. `GET /admin/ping` stays for now.
+- Phase 11 scope: Redis holds the ids of the free seats of each event, not only a number (the library plan counted copies).
+  A buyer picks a specific seat, so Redis must know which seats are free; the number of free seats is the size of the set.
