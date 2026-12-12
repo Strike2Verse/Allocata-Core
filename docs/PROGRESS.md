@@ -186,5 +186,5 @@ Users can log in and get a signed token, and every request after that is tied to
 - Admin endpoints go under `/admin/`, where one rule protects them all. `GET /admin/ping` can be removed once real
   admin endpoints exist.
 - A token cannot be cancelled before it expires, so a role change takes effect at the next login.
-- Still open: the health endpoint is public and shows details (`show-details: always`). It was meant to be
-  restricted in Phase 9, and must be before any deployment.
+- The health endpoint needs no login, so it shows only `UP` or `DOWN` (`show-details: never`). The placeholder
+  `JWT_SECRET` in `.env.example` is too short to be accepted, so nobody can run with a secret that is public.
