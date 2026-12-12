@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +31,7 @@ import com.allocata.core.user.UserRole;
  */
 @Component
 @Profile("demo")
+@Order(1) // before the seats are copied to Redis
 public class DemoSeedRunner implements ApplicationRunner {
 
 	private static final Logger log = LoggerFactory.getLogger(DemoSeedRunner.class);
