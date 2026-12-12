@@ -151,16 +151,19 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 9 (authentication and roles) is complete. Built and
+**Current phase:** Phase 10 (catalog endpoints) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database
 - one API response and error format, with correlation and trace ids
 - password login with a signed token (JWT), the tenant taken from the token, and
   admin-only routes
+- endpoints to create and read events and seats, with input validation,
+  pagination and sorting, where one organizer cannot see another's data
+- API documentation with OpenAPI and Swagger UI
 
-Seat holding, payments and event delivery are not built yet. Next: Phase 10,
-the event and seat endpoints.
+Seat holding, payments and event delivery are not built yet. Next: Phase 11,
+Redis stock seeding, the first step of seat claiming.
 
 The full checklist, the current step and the decisions made along the way
 live in [docs/PROGRESS.md](docs/PROGRESS.md).

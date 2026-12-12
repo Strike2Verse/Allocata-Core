@@ -9,7 +9,8 @@
 - Phase 7 complete
 - Phase 8 complete
 - Phase 9 complete
-- Next: Phase 10, step 1 (create and read events)
+- Phase 10 complete
+- Next: plan Phase 11 (Redis basics and stock seeding)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -106,14 +107,14 @@ Users can log in and get a signed token, and every request after that is tied to
 
 ## Phase 10: Catalog endpoints, validation, pagination, OpenAPI
 Admins create events and seats, and logged-in users read them. Every query filters by the tenant from the token. Two branches: the catalog endpoints first, then the API docs. The `v0.1.0` tag comes after this phase.
-- [ ] Create and read events: `POST /admin/events`, `GET /events` and `GET /events/{id}`; buyers do not see DRAFT events, admins see all; the demo seed gets one ON_SALE event per tenant
-- [ ] Add and list seats: `POST /admin/events/{id}/seats` and `GET /events/{id}/seats`, with the same visibility rule as events
-- [ ] Input validation, such as no blank name and no negative price, with errors in the existing response format
-- [ ] Pagination and sorting on the lists, with a limit on the page size
-- [ ] Test the catalog endpoints, including that one tenant cannot see another tenant's data
-- [ ] OpenAPI and Swagger UI
-- [ ] Describe the endpoints and error codes
-- [ ] Update this file with what was built and any decisions
+- [x] Create and read events: `POST /admin/events`, `GET /events` and `GET /events/{id}`; buyers do not see DRAFT events, admins see all; the demo seed gets one ON_SALE event per tenant (`EventController` and `EventService`; a draft or another tenant's event is `NOT_FOUND`)
+- [x] Add and list seats: `POST /admin/events/{id}/seats` and `GET /events/{id}/seats`, with the same visibility rule as events (`SeatService` loads the event through `EventService`, so the rule is written once; a repeated label is rejected)
+- [x] Input validation, such as no blank name and no negative price, with errors in the existing response format (`spring-boot-starter-validation`; names and venues up to 200 characters, labels up to 20, `starts_at` in the future; errors name the field as in JSON)
+- [x] Pagination and sorting on the lists, with a limit on the page size (`PageQuery` and `PageResponse`; default 20, at most 100; events sort by `starts_at` or `name`, seats by `label` or `price_cents`)
+- [x] Test the catalog endpoints, including that one tenant cannot see another tenant's data (`CatalogTest`, 11 tests through security, validation and a throwaway `postgres:16-alpine` database)
+- [x] OpenAPI and Swagger UI (`springdoc-openapi` 3.2.0; `/swagger-ui.html` and `/v3/api-docs`, with an Authorize button for the token)
+- [x] Describe the endpoints and error codes (summaries and groups on the endpoints, error responses added by `OpenApiErrorResponses`, an error code table in the README; `OpenApiTest`, 5 tests)
+- [x] Update this file with what was built and any decisions (Phase 10 built: event and seat endpoints with validation and pagination, and the API description; 138 tests pass in total; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -202,3 +203,13 @@ Admins create events and seats, and logged-in users read them. Every query filte
 - Phase 10 scope: buyers see only events that are not DRAFT, and admins see all events of their tenant. Status changes
   arrive with the state machine phase, so the demo seed creates one ON_SALE event per tenant next to the DRAFT one.
   This replaces the earlier rule that all demo events stay DRAFT.
+- A request body never carries a tenant or a status. The tenant comes from the token, and a new event is DRAFT and a new
+  seat is AVAILABLE. Something the caller may not see answers `NOT_FOUND`, not `FORBIDDEN`, so it does not reveal that it exists.
+- A repeated seat label is `VALIDATION_FAILED`. The unique constraint decides, so two requests arriving together cannot both win.
+- Lists are sorted only by named fields, with `id` as the tie-breaker so no row shows up on two pages. Seat labels sort as
+  text, so `A10` comes before `A2`.
+- The API description needs no login, so it can be turned off with `API_DOCS_ENABLED=false`. `springdoc-openapi` is pinned
+  to 3.2.0, which is built for Spring Boot 4.1; check this when Spring Boot is upgraded.
+- The demo seed skips tenants that exist, so a database seeded by an older version keeps its old data. Reset the local
+  data with `docker compose down -v` to seed again.
+- There is still no sign-up endpoint. `GET /admin/ping` stays for now.
