@@ -9,6 +9,11 @@ public interface SeatRepository extends JpaRepository<Seat, UUID> {
 
 	List<Seat> findByEventIdOrderByLabel(UUID eventId);
 
+	/** The same list limited to one tenant, for requests from the API. */
+	List<Seat> findByTenantIdAndEventIdOrderByLabel(UUID tenantId, UUID eventId);
+
+	boolean existsByEventIdAndLabel(UUID eventId, String label);
+
 	/** For example the number of AVAILABLE seats, used to seed stock in Redis. */
 	long countByEventIdAndStatus(UUID eventId, SeatStatus status);
 }
