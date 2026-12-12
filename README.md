@@ -98,8 +98,9 @@ first start Flyway creates its history table and applies the migrations in
 queries, and Flyway connects straight to PostgreSQL.
 
 Check that it works by opening http://localhost:8080/actuator/health. The
-overall `status` and the `db`, `redis` and `rabbit` components should all
-be `UP`. To use another port, set `SERVER_PORT` in `.env`.
+`status` should be `UP`, which means the database, Redis and RabbitMQ are all
+reachable. No details are shown, because the page needs no login. To use
+another port, set `SERVER_PORT` in `.env`.
 
 To see what Flyway applied:
 ```sh
