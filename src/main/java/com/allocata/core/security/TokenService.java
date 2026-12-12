@@ -1,11 +1,7 @@
 package com.allocata.core.security;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
-
-import javax.crypto.SecretKey;
-import javax.crypto.spec.SecretKeySpec;
 
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
@@ -35,8 +31,7 @@ public class TokenService {
 	private final Duration ttl;
 
 	public TokenService(JwtProperties properties) {
-		SecretKey key = new SecretKeySpec(properties.getSecret().getBytes(StandardCharsets.UTF_8), "HmacSHA256");
-		this.encoder = new NimbusJwtEncoder(new ImmutableSecret<>(key));
+		this.encoder = new NimbusJwtEncoder(new ImmutableSecret<>(properties.signingKey()));
 		this.ttl = properties.getTtl();
 	}
 
