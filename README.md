@@ -114,6 +114,31 @@ Use your own values if you changed `POSTGRES_USER` or `POSTGRES_DB` in
 
 Stop the app with `Ctrl+C`.
 
+### API documentation
+With the app running, open http://localhost:8080/swagger-ui.html to read and try
+the endpoints. Log in with `POST /auth/login`, then paste the token into
+**Authorize**. To have users to log in with, start the app with the `demo` profile
+(`./mvnw spring-boot:run -Dspring-boot.run.profiles=demo`, with the property in
+quotes on PowerShell). It loads fake users such as `arena-admin@example.com` and
+`arena-buyer1@example.com`, all with the password `demo-password`. The page needs
+no login, so set `API_DOCS_ENABLED=false` on a public server.
+
+Every response has the same shape. A failure carries one of these codes:
+
+| Code | HTTP | Meaning |
+|------|------|---------|
+| `VALIDATION_FAILED` | 400 | The request is not valid; the message says why |
+| `UNAUTHORIZED` | 401 | No valid token, or wrong login details |
+| `FORBIDDEN` | 403 | Your role may not do this |
+| `NOT_FOUND` | 404 | It does not exist, or you may not see it |
+| `METHOD_NOT_ALLOWED` | 405 | The address exists, but not for this method |
+| `HOLD_ALREADY_EXISTS` | 409 | Reserved for seat holds |
+| `REQUEST_IN_PROGRESS` | 409 | Reserved for repeated requests |
+| `HOLD_EXPIRED` | 410 | Reserved for seat holds |
+| `SEATS_SOLD_OUT` | 422 | Reserved for seat holds |
+| `RATE_LIMITED` | 429 | Reserved for rate limiting |
+| `INTERNAL_ERROR` | 500 | A fault in the app; quote the `trace_id` when reporting it |
+
 ### 4. Stop and clean up
 ```sh
 docker compose stop      # pause, keep containers and data

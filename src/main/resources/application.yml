@@ -44,6 +44,9 @@ server:
   port: ${SERVER_PORT:8080}
 
 springdoc:
+  default-produces-media-type: application/json
+  # Error responses are added by OpenApiErrorResponses, not guessed from the exception handler.
+  override-with-generic-response: false
   # The API description and its web page need no login, so turn them off on a public server.
   api-docs:
     enabled: ${API_DOCS_ENABLED:true}

@@ -62,6 +62,24 @@ class OpenApiTest {
 	}
 
 	@Test
+	void endpointsListTheErrorsTheyCanReturn() throws Exception {
+		mockMvc.perform(get("/v3/api-docs"))
+				.andExpect(jsonPath("$.paths['/admin/events/{eventId}/seats'].post.responses.keys()",
+						containsInAnyOrder("201", "400", "401", "403", "404")))
+				.andExpect(jsonPath("$.paths['/events'].get.responses.keys()",
+						containsInAnyOrder("200", "400", "401")))
+				.andExpect(jsonPath("$.paths['/events/{id}'].get.responses['404'].description").value("NOT_FOUND"));
+	}
+
+	@Test
+	void successResponsesHaveNoErrorField() throws Exception {
+		mockMvc.perform(get("/v3/api-docs"))
+				.andExpect(jsonPath("$.components.schemas.ApiResponseEventResponse.properties.data").exists())
+				.andExpect(jsonPath("$.components.schemas.ApiResponseEventResponse.properties.error").doesNotExist())
+				.andExpect(jsonPath("$.components.schemas.ErrorResponse.properties.error").exists());
+	}
+
+	@Test
 	void webPageOpensWithoutALogin() throws Exception {
 		mockMvc.perform(get("/swagger-ui.html")).andExpect(status().is3xxRedirection());
 		mockMvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
