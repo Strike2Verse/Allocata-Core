@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.allocata.core.api.ApiResponse;
 import com.allocata.core.api.RequestIds;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.servlet.http.HttpServletRequest;
 
 /** Login endpoint. It is open to everyone, since you cannot have a token before you log in. */
@@ -22,6 +23,7 @@ public class AuthController {
 	}
 
 	@PostMapping("/login")
+	@SecurityRequirements // none: tells the API description that no token is needed
 	public ApiResponse<LoginResponse> login(@RequestBody LoginRequest request, HttpServletRequest http) {
 		return ApiResponse.ok(authService.login(request), RequestIds.traceId(http));
 	}
