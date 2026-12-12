@@ -3,6 +3,9 @@ package com.allocata.core.security;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
+
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
@@ -33,6 +36,11 @@ public class JwtProperties {
 		if (ttl == null || ttl.isZero() || ttl.isNegative()) {
 			throw new IllegalStateException("JWT_TTL_MINUTES must be greater than zero");
 		}
+	}
+
+	/** The key that both signs new tokens and checks incoming ones. */
+	SecretKey signingKey() {
+		return new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
 	}
 
 	public String getSecret() {
