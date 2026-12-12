@@ -10,7 +10,8 @@
 - Phase 8 complete
 - Phase 9 complete
 - Phase 10 complete
-- Next: Phase 11, step 1 (Redis key names)
+- Phase 11 complete
+- Next: plan Phase 12 (Lua claim script)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -118,10 +119,10 @@ Admins create events and seats, and logged-in users read them. Every query filte
 
 ## Phase 11: Redis basics and stock seeding
 The first part of the leasing core. Redis gets a copy of the free seats, so the next phase can check and take one in a single step. PostgreSQL stays the durable record. Nobody can hold a seat yet.
-- [ ] Name the Redis keys for the free seats of an event, including the tenant and the event
-- [ ] When the app starts, load the ids of the AVAILABLE seats of ON_SALE events into Redis
-- [ ] Test with a throwaway Redis container that Redis matches the database, that loading twice changes nothing, and that DRAFT events are not loaded
-- [ ] Update this file with what was built and any decisions
+- [x] Name the Redis keys for the free seats of an event, including the tenant and the event (`FreeSeatKeys`: `allocata:tenant:<tenantId>:event:<eventId>:free_seats`, one set per event)
+- [x] When the app starts, load the ids of the AVAILABLE seats of ON_SALE events into Redis (`FreeSeatLoader` replaces each set in one Redis transaction; it runs after the demo seed)
+- [x] Test with a throwaway Redis container that Redis matches the database, that loading twice changes nothing, and that DRAFT events are not loaded (`FreeSeatLoaderTest`, 5 tests on `redis:7-alpine` and `postgres:16-alpine`: exact seat ids, HELD and SOLD left out, separate keys per tenant, leftover ids and empty sets removed)
+- [x] Update this file with what was built and any decisions (Phase 11 built: the free seats of on-sale events are copied into Redis at startup; 143 tests pass in total; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -222,3 +223,9 @@ The first part of the leasing core. Redis gets a copy of the free seats, so the 
 - There is still no sign-up endpoint. `GET /admin/ping` stays for now.
 - Phase 11 scope: Redis holds the ids of the free seats of each event, not only a number (the library plan counted copies).
   A buyer picks a specific seat, so Redis must know which seats are free; the number of free seats is the size of the set.
+- PostgreSQL is the record of seats and Redis is a copy, rebuilt from it at every start. The app does not start if Redis
+  cannot be reached.
+- The copy is made only at startup, so a seat added to an on-sale event later is not in Redis until a restart, and the set
+  of an event that leaves ON_SALE is not removed. Both still need handling, at the latest when event status changes exist.
+- Rebuilding a set would undo claims that are not yet in the database. This is safe now, because nothing claims a seat;
+  the claim and hold phases must keep it safe, also with more than one app instance.
