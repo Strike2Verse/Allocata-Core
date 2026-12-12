@@ -9,7 +9,7 @@
 - Phase 7 complete
 - Phase 8 complete
 - Phase 9 complete
-- Next: plan Phase 10 (catalog endpoints, validation, pagination, OpenAPI)
+- Next: Phase 10, step 1 (create and read events)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -104,6 +104,17 @@ Users can log in and get a signed token, and every request after that is tied to
 - [x] Test that a `BUYER` cannot call an admin route and an `ADMIN` can (`AdminRouteTest`, 3 tests: `ADMIN` gets through, `BUYER` gets 403, no token gets 401)
 - [x] Update this file with what was built and any decisions (Phase 9 built: password login, signed tokens, tenant and role taken from the token, admin-only routes; 121 tests pass in total; decisions are listed under Decisions)
 
+## Phase 10: Catalog endpoints, validation, pagination, OpenAPI
+Admins create events and seats, and logged-in users read them. Every query filters by the tenant from the token. Two branches: the catalog endpoints first, then the API docs. The `v0.1.0` tag comes after this phase.
+- [ ] Create and read events: `POST /admin/events`, `GET /events` and `GET /events/{id}`; buyers do not see DRAFT events, admins see all; the demo seed gets one ON_SALE event per tenant
+- [ ] Add and list seats: `POST /admin/events/{id}/seats` and `GET /events/{id}/seats`, with the same visibility rule as events
+- [ ] Input validation, such as no blank name and no negative price, with errors in the existing response format
+- [ ] Pagination and sorting on the lists, with a limit on the page size
+- [ ] Test the catalog endpoints, including that one tenant cannot see another tenant's data
+- [ ] OpenAPI and Swagger UI
+- [ ] Describe the endpoints and error codes
+- [ ] Update this file with what was built and any decisions
+
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
 - Domain: event ticketing. Allocata is the allocation engine, ticketing is its use case.
@@ -188,3 +199,6 @@ Users can log in and get a signed token, and every request after that is tied to
 - A token cannot be cancelled before it expires, so a role change takes effect at the next login.
 - The health endpoint needs no login, so it shows only `UP` or `DOWN` (`show-details: never`). The placeholder
   `JWT_SECRET` in `.env.example` is too short to be accepted, so nobody can run with a secret that is public.
+- Phase 10 scope: buyers see only events that are not DRAFT, and admins see all events of their tenant. Status changes
+  arrive with the state machine phase, so the demo seed creates one ON_SALE event per tenant next to the DRAFT one.
+  This replaces the earlier rule that all demo events stay DRAFT.
