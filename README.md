@@ -50,8 +50,9 @@ git clone https://github.com/Strike2Verse/Allocata-Core.git
 cd Allocata-Core
 cp .env.example .env
 ```
-Replace every `change_me` in `.env` with your own password. `.env` is
-ignored by Git and must never be committed.
+Replace every `change_me` in `.env` with your own value: a password, or for
+`JWT_SECRET` a random string of at least 32 characters (the app does not start
+with a shorter one). `.env` is ignored by Git and must never be committed.
 
 PostgreSQL and RabbitMQ create their users from `.env` on first start only.
 To change a password later, reset the data with `docker compose down -v`.
