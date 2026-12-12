@@ -29,7 +29,7 @@ import jakarta.servlet.DispatcherType;
 
 /**
  * Security setup. Every request needs a valid token in {@code Authorization: Bearer ...},
- * except logging in and the health check. Spring Security's own resource-server filter reads
+ * except logging in, the health check and the API description. Spring Security's own resource-server filter reads
  * the token, checks its signature and expiry, and sets the logged-in user for the request.
  * Routes under {@code /admin} also need the {@code ADMIN} role.
  */
@@ -83,6 +83,9 @@ public class SecurityConfig {
 				.authorizeHttpRequests(requests -> requests
 						.requestMatchers(HttpMethod.POST, "/auth/login").permitAll()
 						.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+						// The API description only. Calling the endpoints it lists still needs a token.
+						.requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**")
+						.permitAll()
 						.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
 						.requestMatchers("/admin/**").hasRole(UserRole.ADMIN.name())
 						.anyRequest().authenticated())
