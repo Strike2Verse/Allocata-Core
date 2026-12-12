@@ -1,17 +1,21 @@
 package com.allocata.core.event;
 
-import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.allocata.core.api.ApiResponse;
+import com.allocata.core.api.PageQuery;
+import com.allocata.core.api.PageResponse;
 import com.allocata.core.api.RequestIds;
 import com.allocata.core.security.CurrentUser;
 
@@ -24,6 +28,8 @@ import jakarta.validation.Valid;
  */
 @RestController
 public class EventController {
+
+	private static final Map<String, String> SORT_FIELDS = Map.of("starts_at", "startsAt", "name", "name");
 
 	private final EventService eventService;
 
@@ -39,8 +45,13 @@ public class EventController {
 	}
 
 	@GetMapping("/events")
-	public ApiResponse<List<EventResponse>> list(CurrentUser user, HttpServletRequest http) {
-		return ApiResponse.ok(eventService.list(user), RequestIds.traceId(http));
+	public ApiResponse<PageResponse<EventResponse>> list(CurrentUser user,
+			@RequestParam(defaultValue = "0") int page,
+			@RequestParam(defaultValue = PageQuery.DEFAULT_SIZE) int size,
+			@RequestParam(defaultValue = "starts_at") String sort,
+			HttpServletRequest http) {
+		Pageable pageable = PageQuery.of(page, size, sort, SORT_FIELDS);
+		return ApiResponse.ok(eventService.list(user, pageable), RequestIds.traceId(http));
 	}
 
 	@GetMapping("/events/{id}")

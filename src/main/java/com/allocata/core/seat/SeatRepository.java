@@ -3,6 +3,8 @@ package com.allocata.core.seat;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface SeatRepository extends JpaRepository<Seat, UUID> {
@@ -10,7 +12,7 @@ public interface SeatRepository extends JpaRepository<Seat, UUID> {
 	List<Seat> findByEventIdOrderByLabel(UUID eventId);
 
 	/** The same list limited to one tenant, for requests from the API. */
-	List<Seat> findByTenantIdAndEventIdOrderByLabel(UUID tenantId, UUID eventId);
+	Page<Seat> findByTenantIdAndEventId(UUID tenantId, UUID eventId, Pageable pageable);
 
 	boolean existsByEventIdAndLabel(UUID eventId, String label);
 
