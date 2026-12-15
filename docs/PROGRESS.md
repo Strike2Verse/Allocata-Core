@@ -11,7 +11,8 @@
 - Phase 9 complete
 - Phase 10 complete
 - Phase 11 complete
-- Next: Phase 12, step 1 (the claim script)
+- Phase 12 complete
+- Next: plan Phase 13 (hold service and endpoint)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -126,10 +127,10 @@ The first part of the leasing core. Redis gets a copy of the free seats, so the 
 
 ## Phase 12: Lua claim script
 Taking a seat becomes one uninterruptible step inside Redis, so two buyers cannot get the same seat. The script works on the sets from Phase 11. No endpoint yet; the endpoint comes in Phase 13.
-- [ ] The claim script: return 1 when the seat is claimed, -1 when it is not free, -2 when the buyer already holds a seat for the event; plus the key name of the set of buyers who hold a seat
-- [ ] Load and call the script from Java, with a small result type instead of raw numbers
-- [ ] Test the three results on a throwaway Redis container, and that of many buyers racing for one seat exactly one wins
-- [ ] Update this file with what was built and any decisions
+- [x] The claim script: return 1 when the seat is claimed, -1 when it is not free, -2 when the buyer already holds a seat for the event; plus the key name of the set of buyers who hold a seat (`HoldKeys`: `allocata:tenant:<tenantId>:event:<eventId>:holders`; `scripts/claim_seat.lua` checks buyer first (`-2`), removes the seat with `SREM` (`-1` if missing), and records the buyer (`1`))
+- [x] Load and call the script from Java, with a small result type instead of raw numbers (`SeatClaimer` loads `scripts/claim_seat.lua` once with `DefaultRedisScript<Long>`, runs it via `StringRedisTemplate`, and returns `SeatClaimResult`: `CLAIMED`, `SEAT_NOT_FREE`, or `ALREADY_HOLDING`, throwing `IllegalStateException` on any unexpected reply)
+- [x] Test the three results on a throwaway Redis container, and that of many buyers racing for one seat exactly one wins (`SeatClaimerTest`, 5 tests on `redis:7-alpine` and `postgres:16-alpine`: claimed seat leaves free set and adds buyer, second buyer gets `SEAT_NOT_FREE`, same buyer on second seat gets `ALREADY_HOLDING` leaving free set unchanged, unknown seat gets `SEAT_NOT_FREE`, and 50 concurrent threads on one seat produce exactly 1 `CLAIMED`)
+- [x] Update this file with what was built and any decisions (Phase 12 built: atomic Lua claim script and Java caller; 148 tests pass in total; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -238,3 +239,8 @@ Taking a seat becomes one uninterruptible step inside Redis, so two buyers canno
   the claim and hold phases must keep it safe, also with more than one app instance.
 - Phase 12 scope: a buyer can hold one seat per event for now, so the script keeps a set of the buyers who hold a seat
   next to the set of free seats. Buying several seats at once is deferred, like the cart in Phase 5.
+- A buyer stays in the `holders` set until the expiry phase removes them (Phase 16).
+- There is no HTTP endpoint yet; Phase 13 adds `POST` for holds, maps `-1` to `SEATS_SOLD_OUT` (422) and `-2` to
+  `HOLD_ALREADY_EXISTS` (409), and writes the hold to PostgreSQL.
+- Reloading the Redis sets at startup (`FreeSeatLoader`) would undo claims not yet saved in PostgreSQL, so Phase 13
+  must keep Redis and the database consistent.
