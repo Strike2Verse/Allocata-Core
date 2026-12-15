@@ -151,7 +151,7 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 11 (Redis stock seeding) is complete. Built and
+**Current phase:** Phase 12 (Lua claim script) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database
@@ -162,9 +162,12 @@ tested so far:
   pagination and sorting, where one organizer cannot see another's data
 - API documentation with OpenAPI and Swagger UI
 - the free seats of events on sale, copied into Redis when the app starts
+- an atomic Redis Lua claim script and Java caller that let at most one buyer
+  claim a seat under concurrency
 
-Seat holding, payments and event delivery are not built yet. Next: Phase 12,
-the Lua script that claims a seat in one step.
+Seat holding endpoints, payments and event delivery are not built yet. Next:
+Phase 13, the hold service and `POST` endpoint that writes the hold to
+PostgreSQL.
 
 The full checklist, the current step and the decisions made along the way
 live in [docs/PROGRESS.md](docs/PROGRESS.md).
