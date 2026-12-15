@@ -11,7 +11,7 @@
 - Phase 9 complete
 - Phase 10 complete
 - Phase 11 complete
-- Next: plan Phase 12 (Lua claim script)
+- Next: Phase 12, step 1 (the claim script)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -124,6 +124,13 @@ The first part of the leasing core. Redis gets a copy of the free seats, so the 
 - [x] Test with a throwaway Redis container that Redis matches the database, that loading twice changes nothing, and that DRAFT events are not loaded (`FreeSeatLoaderTest`, 5 tests on `redis:7-alpine` and `postgres:16-alpine`: exact seat ids, HELD and SOLD left out, separate keys per tenant, leftover ids and empty sets removed)
 - [x] Update this file with what was built and any decisions (Phase 11 built: the free seats of on-sale events are copied into Redis at startup; 143 tests pass in total; decisions are listed under Decisions)
 
+## Phase 12: Lua claim script
+Taking a seat becomes one uninterruptible step inside Redis, so two buyers cannot get the same seat. The script works on the sets from Phase 11. No endpoint yet; the endpoint comes in Phase 13.
+- [ ] The claim script: return 1 when the seat is claimed, -1 when it is not free, -2 when the buyer already holds a seat for the event; plus the key name of the set of buyers who hold a seat
+- [ ] Load and call the script from Java, with a small result type instead of raw numbers
+- [ ] Test the three results on a throwaway Redis container, and that of many buyers racing for one seat exactly one wins
+- [ ] Update this file with what was built and any decisions
+
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
 - Domain: event ticketing. Allocata is the allocation engine, ticketing is its use case.
@@ -229,3 +236,5 @@ The first part of the leasing core. Redis gets a copy of the free seats, so the 
   of an event that leaves ON_SALE is not removed. Both still need handling, at the latest when event status changes exist.
 - Rebuilding a set would undo claims that are not yet in the database. This is safe now, because nothing claims a seat;
   the claim and hold phases must keep it safe, also with more than one app instance.
+- Phase 12 scope: a buyer can hold one seat per event for now, so the script keeps a set of the buyers who hold a seat
+  next to the set of free seats. Buying several seats at once is deferred, like the cart in Phase 5.
