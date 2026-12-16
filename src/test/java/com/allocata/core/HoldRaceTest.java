@@ -130,6 +130,37 @@ class HoldRaceTest {
 				winners.stream().map(winner -> winner.buyerId().toString()).toList());
 	}
 
+	@Test
+	void oneBuyerAskingForManySeatsAtOnceGetsExactlyOne() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newOnSaleEvent(tenant);
+		List<Seat> fiftySeats = newSeats(event, 50);
+		User buyer = newBuyers(tenant, 1).getFirst();
+		load();
+
+		// Every request is for a different free seat, so only the one-seat rule can stop them.
+		List<Outcome> outcomes = fireTogether(event,
+				fiftySeats.stream().map(seat -> new Request(buyer, seat)).toList());
+
+		assertThat(outcomes).filteredOn(outcome -> outcome.error() == null).hasSize(1);
+		assertThat(outcomes).filteredOn(outcome -> outcome.error() == ErrorCode.HOLD_ALREADY_EXISTS).hasSize(49);
+
+		// The database: one hold, and only that seat is HELD.
+		List<SeatHold> active = activeHolds(tenant);
+		assertThat(active).hasSize(1);
+		UUID heldSeatId = active.getFirst().getSeatId();
+		assertThat(fiftySeats).allSatisfy(seat -> assertThat(statusOf(seat))
+				.isEqualTo(seat.getId().equals(heldSeatId) ? SeatStatus.HELD : SeatStatus.AVAILABLE));
+
+		// Redis: the other 49 seats are still free for other buyers.
+		assertThat(freeSeats(event)).containsExactlyInAnyOrderElementsOf(fiftySeats.stream()
+				.map(Seat::getId)
+				.filter(id -> !id.equals(heldSeatId))
+				.map(UUID::toString)
+				.toList());
+		assertThat(holders(event)).containsExactly(buyer.getId().toString());
+	}
+
 	// Running the race
 
 	private record Request(User buyer, Seat seat) {
