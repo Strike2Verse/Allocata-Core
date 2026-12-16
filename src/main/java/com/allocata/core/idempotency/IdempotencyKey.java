@@ -7,7 +7,7 @@ import com.allocata.core.api.ErrorCode;
 
 /**
  * The value a client sends to mark one action. A retry of the same action sends the same value.
- * The server does not remember it yet; it only checks that it is there and well formed.
+ * This class holds the rule for a well formed key; {@link Idempotency} remembers it.
  */
 public final class IdempotencyKey {
 
