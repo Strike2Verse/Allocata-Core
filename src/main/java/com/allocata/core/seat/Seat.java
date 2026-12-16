@@ -63,6 +63,14 @@ public class Seat {
 		this.createdAt = Instant.now();
 	}
 
+	/** Marks a free seat as held. Anything else is a programming error, so the caller checks first. */
+	public void hold() {
+		if (status != SeatStatus.AVAILABLE) {
+			throw new IllegalStateException("Only an AVAILABLE seat can be held, this one is " + status);
+		}
+		this.status = SeatStatus.HELD;
+	}
+
 	public UUID getId() {
 		return id;
 	}

@@ -1,6 +1,7 @@
 package com.allocata.core.seat;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.domain.Page;
@@ -15,6 +16,9 @@ public interface SeatRepository extends JpaRepository<Seat, UUID> {
 	Page<Seat> findByTenantIdAndEventId(UUID tenantId, UUID eventId, Pageable pageable);
 
 	List<Seat> findByTenantIdAndEventIdAndStatus(UUID tenantId, UUID eventId, SeatStatus status);
+
+	/** One seat, only if it belongs to this tenant and event. */
+	Optional<Seat> findByIdAndTenantIdAndEventId(UUID id, UUID tenantId, UUID eventId);
 
 	boolean existsByEventIdAndLabel(UUID eventId, String label);
 
