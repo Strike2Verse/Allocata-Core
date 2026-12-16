@@ -33,6 +33,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -198,6 +199,27 @@ class HoldEndpointTest {
 	}
 
 	@Test
+	void aMissingOrBadIdempotencyKeyIsRejectedBeforeAnythingHappens() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		Seat seat = newSeat(event, "A1");
+		User buyer = newUser(tenant, UserRole.BUYER);
+		load();
+
+		hold(event, seat, buyer, null)
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.error.message").value("Missing header 'Idempotency-Key'"));
+		for (String bad : List.of("", "has space", "a".repeat(65))) {
+			hold(event, seat, buyer, bad)
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+		}
+
+		assertThat(statusOf(seat)).isEqualTo(SeatStatus.AVAILABLE);
+		assertThat(holders(event)).isEmpty();
+	}
+
+	@Test
 	void aFailedSaveReleasesTheClaim() throws Exception {
 		Tenant tenant = newTenant();
 		Event event = newEvent(tenant, true);
@@ -293,11 +315,21 @@ class HoldEndpointTest {
 		return seats.save(new Seat(event.getTenantId(), event.getId(), label, 5000));
 	}
 
+	/** Sends a request with a new key, as for a new action. */
 	private ResultActions hold(Event event, Seat seat, User user) throws Exception {
-		return mockMvc.perform(post("/events/" + event.getId() + "/holds")
+		return hold(event, seat, user, UUID.randomUUID().toString());
+	}
+
+	/** A null key leaves the header out. */
+	private ResultActions hold(Event event, Seat seat, User user, String key) throws Exception {
+		MockHttpServletRequestBuilder request = post("/events/" + event.getId() + "/holds")
 				.header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.issue(user))
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"seat_id\": \"" + seat.getId() + "\"}"));
+				.content("{\"seat_id\": \"" + seat.getId() + "\"}");
+		if (key != null) {
+			request.header("Idempotency-Key", key);
+		}
+		return mockMvc.perform(request);
 	}
 
 	private SeatStatus statusOf(Seat seat) {
