@@ -1,0 +1,314 @@
+package com.allocata.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import com.allocata.core.event.Event;
+import com.allocata.core.event.EventRepository;
+import com.allocata.core.hold.FreeSeatKeys;
+import com.allocata.core.hold.FreeSeatLoader;
+import com.allocata.core.hold.HoldKeys;
+import com.allocata.core.hold.HoldStatus;
+import com.allocata.core.hold.SeatHold;
+import com.allocata.core.hold.SeatHoldRepository;
+import com.allocata.core.seat.Seat;
+import com.allocata.core.seat.SeatRepository;
+import com.allocata.core.seat.SeatStatus;
+import com.allocata.core.security.TokenService;
+import com.allocata.core.tenant.Tenant;
+import com.allocata.core.tenant.TenantRepository;
+import com.allocata.core.user.User;
+import com.allocata.core.user.UserRepository;
+import com.allocata.core.user.UserRole;
+
+/**
+ * The hold endpoint from end to end: real requests with a real token, down to throwaway
+ * Postgres and Redis containers. Every test makes its own tenant. All data is fake.
+ */
+@SpringBootTest(properties = "allocata.jwt.secret=test-only-secret-with-at-least-32-characters")
+@AutoConfigureMockMvc
+@Testcontainers
+class HoldEndpointTest {
+
+	// Same images as docker-compose.yml, so the test matches the real services.
+	@Container
+	static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine");
+
+	@Container
+	static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
+
+	/** Points the app and Flyway at the containers instead of the local stack. */
+	@DynamicPropertySource
+	static void serviceProperties(DynamicPropertyRegistry registry) {
+		registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+		registry.add("spring.datasource.username", POSTGRES::getUsername);
+		registry.add("spring.datasource.password", POSTGRES::getPassword);
+		registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
+		registry.add("spring.flyway.user", POSTGRES::getUsername);
+		registry.add("spring.flyway.password", POSTGRES::getPassword);
+		registry.add("spring.data.redis.host", REDIS::getHost);
+		registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
+	}
+
+	@Autowired
+	private MockMvc mockMvc;
+
+	@Autowired
+	private TokenService tokens;
+
+	@Autowired
+	private FreeSeatLoader loader;
+
+	@Autowired
+	private StringRedisTemplate redis;
+
+	@Autowired
+	private TenantRepository tenants;
+
+	@Autowired
+	private UserRepository users;
+
+	@Autowired
+	private EventRepository events;
+
+	@Autowired
+	private SeatRepository seats;
+
+	// A spy behaves like the real repository until a test tells it to fail.
+	@MockitoSpyBean
+	private SeatHoldRepository holds;
+
+	@Test
+	void buyerHoldsAFreeSeat() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		Seat seat = newSeat(event, "A1");
+		User buyer = newUser(tenant, UserRole.BUYER);
+		load();
+
+		hold(event, seat, buyer)
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.data.id").exists())
+				.andExpect(jsonPath("$.data.seat_id").value(seat.getId().toString()))
+				.andExpect(jsonPath("$.data.expires_at").exists());
+
+		assertThat(statusOf(seat)).isEqualTo(SeatStatus.HELD);
+		assertThat(holds.findBySeatIdAndStatus(seat.getId(), HoldStatus.ACTIVE))
+				.get().extracting(SeatHold::getUserId).isEqualTo(buyer.getId());
+		assertThat(freeSeats(event)).isEmpty();
+		assertThat(holders(event)).containsExactly(buyer.getId().toString());
+	}
+
+	@Test
+	void aTakenSeatIsSoldOut() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		Seat seat = newSeat(event, "A1");
+		load();
+		hold(event, seat, newUser(tenant, UserRole.BUYER)).andExpect(status().isCreated());
+
+		hold(event, seat, newUser(tenant, UserRole.BUYER))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.error.code").value("SEATS_SOLD_OUT"));
+	}
+
+	@Test
+	void aSecondHoldForTheSameEventIsRejected() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		Seat first = newSeat(event, "A1");
+		Seat second = newSeat(event, "A2");
+		User buyer = newUser(tenant, UserRole.BUYER);
+		load();
+		hold(event, first, buyer).andExpect(status().isCreated());
+
+		hold(event, second, buyer)
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.error.code").value("HOLD_ALREADY_EXISTS"));
+
+		assertThat(statusOf(second)).isEqualTo(SeatStatus.AVAILABLE);
+		assertThat(freeSeats(event)).containsExactly(second.getId().toString());
+	}
+
+	@Test
+	void anAdminCannotHold() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		Seat seat = newSeat(event, "A1");
+		load();
+
+		hold(event, seat, newUser(tenant, UserRole.ADMIN))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+
+		assertThat(statusOf(seat)).isEqualTo(SeatStatus.AVAILABLE);
+	}
+
+	@Test
+	void draftEventsOtherTenantsAndSeatsOfOtherEventsAreNotFound() throws Exception {
+		Tenant tenant = newTenant();
+		Event draft = newEvent(tenant, false);
+		Seat draftSeat = newSeat(draft, "A1");
+		Event event = newEvent(tenant, true);
+		Seat seat = newSeat(event, "A1");
+		load();
+		User buyer = newUser(tenant, UserRole.BUYER);
+
+		hold(draft, draftSeat, buyer).andExpect(status().isNotFound());
+		hold(event, seat, newUser(newTenant(), UserRole.BUYER)).andExpect(status().isNotFound());
+		hold(event, draftSeat, buyer).andExpect(status().isNotFound());
+
+		assertThat(statusOf(seat)).isEqualTo(SeatStatus.AVAILABLE);
+		assertThat(holders(event)).isEmpty();
+	}
+
+	@Test
+	void aFailedSaveReleasesTheClaim() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		Seat seat = newSeat(event, "A1");
+		User buyer = newUser(tenant, UserRole.BUYER);
+		load();
+		doThrow(new DataAccessResourceFailureException("test failure")).when(holds).save(any(SeatHold.class));
+
+		hold(event, seat, buyer)
+				.andExpect(status().isInternalServerError())
+				.andExpect(jsonPath("$.error.code").value("INTERNAL_ERROR"));
+
+		assertThat(statusOf(seat)).isEqualTo(SeatStatus.AVAILABLE);
+		assertThat(freeSeats(event)).containsExactly(seat.getId().toString());
+		assertThat(holders(event)).isEmpty();
+	}
+
+	@Test
+	void aSeatTheDatabaseSaysIsTakenIsNotOfferedAgain() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		Seat seat = newSeat(event, "A1");
+		load();
+		// Make Redis wrong on purpose: the database now says HELD, the free set still has the seat.
+		Seat stored = seats.findById(seat.getId()).orElseThrow();
+		stored.hold();
+		seats.save(stored);
+
+		hold(event, seat, newUser(tenant, UserRole.BUYER)).andExpect(status().isUnprocessableContent());
+
+		assertThat(freeSeats(event)).isEmpty();
+		assertThat(holders(event)).isEmpty();
+	}
+
+	@Test
+	void manyBuyersAskingForOneSeatGiveExactlyOneHold() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		Seat seat = newSeat(event, "A1");
+		load();
+		int buyers = 20;
+		List<User> racers = new ArrayList<>(buyers);
+		for (int i = 0; i < buyers; i++) {
+			racers.add(newUser(tenant, UserRole.BUYER));
+		}
+
+		CountDownLatch go = new CountDownLatch(1);
+		List<Future<Integer>> futures = new ArrayList<>(buyers);
+		List<Integer> statuses = new ArrayList<>(buyers);
+		try (ExecutorService pool = Executors.newFixedThreadPool(buyers)) {
+			for (User user : racers) {
+				futures.add(pool.submit(() -> {
+					assertThat(go.await(10, TimeUnit.SECONDS)).isTrue();
+					return hold(event, seat, user).andReturn().getResponse().getStatus();
+				}));
+			}
+			// Let all the requests start together.
+			go.countDown();
+			for (Future<Integer> future : futures) {
+				statuses.add(future.get(30, TimeUnit.SECONDS));
+			}
+		}
+
+		assertThat(statuses).filteredOn(code -> code == 201).hasSize(1);
+		assertThat(statuses).filteredOn(code -> code == 422).hasSize(buyers - 1);
+		assertThat(holders(event)).hasSize(1);
+	}
+
+	// Helpers
+
+	private void load() {
+		loader.run(new DefaultApplicationArguments());
+	}
+
+	private Tenant newTenant() {
+		return tenants.save(new Tenant("Test Tenant", "tenant-" + UUID.randomUUID()));
+	}
+
+	private User newUser(Tenant tenant, UserRole role) {
+		return users.save(new User(tenant.getId(), UUID.randomUUID() + "@example.com", role));
+	}
+
+	private Event newEvent(Tenant tenant, boolean onSale) {
+		Event event = new Event(tenant.getId(), "Test Show", "Test Hall",
+				Instant.now().plus(30, ChronoUnit.DAYS));
+		if (onSale) {
+			event.putOnSale();
+		}
+		return events.save(event);
+	}
+
+	private Seat newSeat(Event event, String label) {
+		return seats.save(new Seat(event.getTenantId(), event.getId(), label, 5000));
+	}
+
+	private ResultActions hold(Event event, Seat seat, User user) throws Exception {
+		return mockMvc.perform(post("/events/" + event.getId() + "/holds")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.issue(user))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"seat_id\": \"" + seat.getId() + "\"}"));
+	}
+
+	private SeatStatus statusOf(Seat seat) {
+		return seats.findById(seat.getId()).orElseThrow().getStatus();
+	}
+
+	private Set<String> freeSeats(Event event) {
+		return redis.opsForSet().members(FreeSeatKeys.forEvent(event.getTenantId(), event.getId()));
+	}
+
+	private Set<String> holders(Event event) {
+		return redis.opsForSet().members(HoldKeys.forEvent(event.getTenantId(), event.getId()));
+	}
+}
