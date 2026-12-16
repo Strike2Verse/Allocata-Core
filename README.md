@@ -151,7 +151,7 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 13 (seat holds) is complete. Built and
+**Current phase:** Phase 14 (concurrency tests) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database
@@ -165,8 +165,9 @@ tested so far:
 - an atomic Redis Lua claim script and Java caller that let at most one buyer
   claim a seat under concurrency
 - an endpoint where a buyer holds a seat, saved in PostgreSQL as the durable record
+- race tests where 1000 buyers ask for 5 seats at once and exactly 5 get one
 
-Hold expiry, payments and event delivery are not built yet. Next: Phase 14.
+Hold expiry, payments and event delivery are not built yet. Next: Phase 15.
 
 The full checklist, the current step and the decisions made along the way
 live in [docs/PROGRESS.md](docs/PROGRESS.md).
