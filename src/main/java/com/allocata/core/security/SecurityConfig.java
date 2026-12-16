@@ -31,7 +31,8 @@ import jakarta.servlet.DispatcherType;
  * Security setup. Every request needs a valid token in {@code Authorization: Bearer ...},
  * except logging in, the health check and the API description. Spring Security's own resource-server filter reads
  * the token, checks its signature and expiry, and sets the logged-in user for the request.
- * Routes under {@code /admin} also need the {@code ADMIN} role.
+ * Routes under {@code /admin} also need the {@code ADMIN} role, and
+ * holding a seat needs the {@code BUYER} role.
  */
 @Configuration
 @EnableWebSecurity
@@ -88,6 +89,7 @@ public class SecurityConfig {
 						.permitAll()
 						.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
 						.requestMatchers("/admin/**").hasRole(UserRole.ADMIN.name())
+						.requestMatchers(HttpMethod.POST, "/events/*/holds").hasRole(UserRole.BUYER.name())
 						.anyRequest().authenticated())
 				.oauth2ResourceServer(server -> server
 						.jwt(jwt -> jwt.jwtAuthenticationConverter(roleConverter()))

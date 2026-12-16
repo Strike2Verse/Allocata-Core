@@ -51,6 +51,11 @@ class OpenApiErrorResponses {
 		if (path.startsWith("/admin/")) {
 			add(operation, ErrorCode.FORBIDDEN, ErrorCode.FORBIDDEN.defaultMessage());
 		}
+		if (path.endsWith("/holds")) {
+			add(operation, ErrorCode.FORBIDDEN, ErrorCode.FORBIDDEN.defaultMessage());
+			add(operation, ErrorCode.HOLD_ALREADY_EXISTS, ErrorCode.HOLD_ALREADY_EXISTS.defaultMessage());
+			add(operation, ErrorCode.SEATS_SOLD_OUT, "This seat is already taken");
+		}
 		// A path with an id in it can point at something that is not there.
 		if (path.contains("{")) {
 			add(operation, ErrorCode.NOT_FOUND, "Event not found");
