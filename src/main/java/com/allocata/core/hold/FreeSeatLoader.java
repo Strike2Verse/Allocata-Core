@@ -21,9 +21,9 @@ import com.allocata.core.seat.SeatRepository;
 import com.allocata.core.seat.SeatStatus;
 
 /**
- * Copies the free seats of every event on sale from the database into Redis when the app
- * starts. The database is the record; the sets are rebuilt from it each time. It runs after
- * the demo seed, and if Redis cannot be reached the app does not start.
+ * Copies the free seats and the holders of every event on sale from the database into Redis
+ * when the app starts. The database is the record; the sets are rebuilt from it each time. It
+ * runs after the demo seed, and if Redis cannot be reached the app does not start.
  *
  * <p>The copy is made only at startup, so a seat added later is not in Redis until a restart.
  */
@@ -35,11 +35,14 @@ public class FreeSeatLoader implements ApplicationRunner {
 
 	private final EventRepository events;
 	private final SeatRepository seats;
+	private final SeatHoldRepository holds;
 	private final StringRedisTemplate redis;
 
-	public FreeSeatLoader(EventRepository events, SeatRepository seats, StringRedisTemplate redis) {
+	public FreeSeatLoader(EventRepository events, SeatRepository seats, SeatHoldRepository holds,
+			StringRedisTemplate redis) {
 		this.events = events;
 		this.seats = seats;
+		this.holds = holds;
 		this.redis = redis;
 	}
 
@@ -53,16 +56,22 @@ public class FreeSeatLoader implements ApplicationRunner {
 					.map(Seat::getId)
 					.map(Object::toString)
 					.toList();
+			List<String> holderIds = holds
+					.findUserIdsByEvent(event.getTenantId(), event.getId(), HoldStatus.ACTIVE)
+					.stream()
+					.map(Object::toString)
+					.toList();
 			replace(FreeSeatKeys.forEvent(event.getTenantId(), event.getId()), freeSeatIds);
+			replace(HoldKeys.forEvent(event.getTenantId(), event.getId()), holderIds);
 		}
-		log.info("Loaded the free seats of {} events into Redis", onSale.size());
+		log.info("Loaded the free seats and holders of {} events into Redis", onSale.size());
 	}
 
 	/**
 	 * Swaps the whole set in one Redis transaction, so no reader sees it half filled and no
-	 * old id stays behind. An event with no free seats ends up with no key at all.
+	 * old id stays behind. With no ids there is no key at all.
 	 */
-	private void replace(String key, List<String> seatIds) {
+	private void replace(String key, List<String> ids) {
 		redis.execute(new SessionCallback<List<Object>>() {
 			@Override
 			@SuppressWarnings("unchecked")
@@ -70,8 +79,8 @@ public class FreeSeatLoader implements ApplicationRunner {
 				RedisOperations<String, String> strings = (RedisOperations<String, String>) operations;
 				strings.multi();
 				strings.delete(key);
-				if (!seatIds.isEmpty()) {
-					strings.opsForSet().add(key, seatIds.toArray(String[]::new));
+				if (!ids.isEmpty()) {
+					strings.opsForSet().add(key, ids.toArray(String[]::new));
 				}
 				return strings.exec();
 			}
