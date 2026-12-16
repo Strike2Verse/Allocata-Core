@@ -1,6 +1,7 @@
 package com.allocata.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -206,6 +208,26 @@ class HoldRaceTest {
 				.toList());
 		assertThat(holders(event))
 				.containsExactlyInAnyOrderElementsOf(winners.stream().map(UUID::toString).toList());
+	}
+
+	@Test
+	void anUpdateFromAnOldCopyOfASeatIsRejected() {
+		Event event = newOnSaleEvent(newTenant());
+		Seat seat = newSeats(event, 1).getFirst();
+
+		// Two copies read before either one saves, as two requests arriving together would.
+		Seat first = seats.findById(seat.getId()).orElseThrow();
+		Seat second = seats.findById(seat.getId()).orElseThrow();
+
+		first.hold();
+		seats.save(first);
+		second.hold();
+
+		// The second copy still has the old version, so its update matches no row.
+		assertThatThrownBy(() -> seats.save(second)).isInstanceOf(OptimisticLockingFailureException.class);
+		Seat stored = seats.findById(seat.getId()).orElseThrow();
+		assertThat(stored.getVersion()).isEqualTo(seat.getVersion() + 1);
+		assertThat(stored.getStatus()).isEqualTo(SeatStatus.HELD);
 	}
 
 	// Running the race
