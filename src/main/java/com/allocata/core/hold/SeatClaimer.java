@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Calls the atomic Redis scripts that claim a seat and release a claim, and translates their
- * numeric replies. No HTTP endpoint or database write happens here yet.
+ * numeric replies. The database is written by {@link HoldService}, not here.
  */
 @Component
 public class SeatClaimer {
@@ -56,6 +56,15 @@ public class SeatClaimer {
 			throw new IllegalStateException("release_seat.lua returned null");
 		}
 		return code == 1L;
+	}
+
+	/**
+	 * Removes the buyer from the holders but leaves the seat out of the free set. For a claim the
+	 * database refused because the seat is already taken, so Redis stops offering it.
+	 */
+	public void forgetHolder(UUID tenantId, UUID eventId, UUID buyerId) {
+		Objects.requireNonNull(buyerId, "buyerId");
+		redis.opsForSet().remove(HoldKeys.forEvent(tenantId, eventId), buyerId.toString());
 	}
 
 	private static DefaultRedisScript<Long> loadScript(String path) {
