@@ -1,0 +1,41 @@
+package com.allocata.core.hold;
+
+import java.util.UUID;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.allocata.core.api.ApiResponse;
+import com.allocata.core.api.RequestIds;
+import com.allocata.core.security.CurrentUser;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+
+/** The hold endpoint. Only buyers can use it, see {@code SecurityConfig}. */
+@RestController
+@Tag(name = "Holds")
+public class HoldController {
+
+	private final HoldService holdService;
+
+	public HoldController(HoldService holdService) {
+		this.holdService = holdService;
+	}
+
+	@Operation(summary = "Hold a seat",
+			description = "Buyers only. The seat is held for 10 minutes. A buyer can hold one seat per event.")
+	@PostMapping("/events/{eventId}/holds")
+	@ResponseStatus(HttpStatus.CREATED)
+	public ApiResponse<HoldResponse> create(CurrentUser user, @PathVariable UUID eventId,
+			@Valid @RequestBody CreateHoldRequest request, HttpServletRequest http) {
+		SeatHold hold = holdService.hold(user, eventId, request.seatId());
+		return ApiResponse.ok(HoldResponse.from(hold), RequestIds.traceId(http));
+	}
+}
