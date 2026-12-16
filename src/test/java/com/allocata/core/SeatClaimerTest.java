@@ -176,6 +176,40 @@ class SeatClaimerTest {
 		}
 	}
 
+	@Test
+	void releasedSeatCanBeClaimedAgain() {
+		UUID tenantId = UUID.randomUUID();
+		UUID eventId = UUID.randomUUID();
+		UUID seatId = UUID.randomUUID();
+		UUID buyerId = UUID.randomUUID();
+		seedFreeSeats(tenantId, eventId, seatId);
+		assertThat(claimer.claim(tenantId, eventId, seatId, buyerId)).isEqualTo(SeatClaimResult.CLAIMED);
+
+		boolean released = claimer.release(tenantId, eventId, seatId, buyerId);
+
+		assertThat(released).isTrue();
+		assertThat(freeSeats(tenantId, eventId)).containsExactly(seatId.toString());
+		assertThat(holders(tenantId, eventId)).isEmpty();
+		assertThat(claimer.claim(tenantId, eventId, seatId, buyerId)).isEqualTo(SeatClaimResult.CLAIMED);
+	}
+
+	@Test
+	void releaseByBuyerWithoutClaimChangesNothing() {
+		UUID tenantId = UUID.randomUUID();
+		UUID eventId = UUID.randomUUID();
+		UUID seatId = UUID.randomUUID();
+		UUID holder = UUID.randomUUID();
+		UUID otherBuyer = UUID.randomUUID();
+		seedFreeSeats(tenantId, eventId, seatId);
+		assertThat(claimer.claim(tenantId, eventId, seatId, holder)).isEqualTo(SeatClaimResult.CLAIMED);
+
+		boolean released = claimer.release(tenantId, eventId, seatId, otherBuyer);
+
+		assertThat(released).isFalse();
+		assertThat(freeSeats(tenantId, eventId)).isEmpty();
+		assertThat(holders(tenantId, eventId)).containsExactly(holder.toString());
+	}
+
 	// Helpers
 
 	private void seedFreeSeats(UUID tenantId, UUID eventId, UUID... seatIds) {
