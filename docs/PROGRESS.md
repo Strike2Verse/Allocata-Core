@@ -12,7 +12,7 @@
 - Phase 10 complete
 - Phase 11 complete
 - Phase 12 complete
-- Next: plan Phase 13 (hold service and endpoint)
+- Next: Phase 13, step 1 (release a claim in Redis)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -132,6 +132,15 @@ Taking a seat becomes one uninterruptible step inside Redis, so two buyers canno
 - [x] Test the three results on a throwaway Redis container, and that of many buyers racing for one seat exactly one wins (`SeatClaimerTest`, 5 tests on `redis:7-alpine` and `postgres:16-alpine`: claimed seat leaves free set and adds buyer, second buyer gets `SEAT_NOT_FREE`, same buyer on second seat gets `ALREADY_HOLDING` leaving free set unchanged, unknown seat gets `SEAT_NOT_FREE`, and 50 concurrent threads on one seat produce exactly 1 `CLAIMED`)
 - [x] Update this file with what was built and any decisions (Phase 12 built: atomic Lua claim script and Java caller; 148 tests pass in total; decisions are listed under Decisions)
 
+## Phase 13: Hold service and endpoint
+A buyer can hold a seat through the API for the first time. Redis decides who gets the seat, and PostgreSQL saves the hold as the durable record. Holds do not expire yet (Phase 16).
+- [ ] Release a claim in Redis: put the seat back in the free set and remove the buyer from the holders, in one step
+- [ ] Hold service: claim in Redis, save a 10-minute hold and mark the seat HELD in one database transaction, and release the claim if saving fails
+- [ ] `POST /events/{eventId}/holds` for buyers only: 201 with the hold id and expiry; a taken seat is SEATS_SOLD_OUT (422), a second hold is HOLD_ALREADY_EXISTS (409), a DRAFT or another tenant's event is NOT_FOUND
+- [ ] At startup, rebuild both the free seats and the holders from the database
+- [ ] Test the endpoint, including a failed save and many buyers asking for one seat
+- [ ] Update this file with what was built and any decisions
+
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
 - Domain: event ticketing. Allocata is the allocation engine, ticketing is its use case.
@@ -244,3 +253,5 @@ Taking a seat becomes one uninterruptible step inside Redis, so two buyers canno
   `HOLD_ALREADY_EXISTS` (409), and writes the hold to PostgreSQL.
 - Reloading the Redis sets at startup (`FreeSeatLoader`) would undo claims not yet saved in PostgreSQL, so Phase 13
   must keep Redis and the database consistent.
+- Phase 13 scope: only buyers hold seats, so admins get FORBIDDEN. Redis is the fast first check and the unique index on
+  active holds is the final one. A taken seat answers SEATS_SOLD_OUT with a message about that seat, not the whole event.
