@@ -132,10 +132,10 @@ Every response has the same shape. A failure carries one of these codes:
 | `FORBIDDEN` | 403 | Your role may not do this |
 | `NOT_FOUND` | 404 | It does not exist, or you may not see it |
 | `METHOD_NOT_ALLOWED` | 405 | The address exists, but not for this method |
-| `HOLD_ALREADY_EXISTS` | 409 | Reserved for seat holds |
+| `HOLD_ALREADY_EXISTS` | 409 | You already hold a seat for this event |
 | `REQUEST_IN_PROGRESS` | 409 | Reserved for repeated requests |
 | `HOLD_EXPIRED` | 410 | Reserved for seat holds |
-| `SEATS_SOLD_OUT` | 422 | Reserved for seat holds |
+| `SEATS_SOLD_OUT` | 422 | The seat you asked for is already taken |
 | `RATE_LIMITED` | 429 | Reserved for rate limiting |
 | `INTERNAL_ERROR` | 500 | A fault in the app; quote the `trace_id` when reporting it |
 
@@ -151,7 +151,7 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 12 (Lua claim script) is complete. Built and
+**Current phase:** Phase 13 (seat holds) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database
@@ -164,10 +164,9 @@ tested so far:
 - the free seats of events on sale, copied into Redis when the app starts
 - an atomic Redis Lua claim script and Java caller that let at most one buyer
   claim a seat under concurrency
+- an endpoint where a buyer holds a seat, saved in PostgreSQL as the durable record
 
-Seat holding endpoints, payments and event delivery are not built yet. Next:
-Phase 13, the hold service and `POST` endpoint that writes the hold to
-PostgreSQL.
+Hold expiry, payments and event delivery are not built yet. Next: Phase 14.
 
 The full checklist, the current step and the decisions made along the way
 live in [docs/PROGRESS.md](docs/PROGRESS.md).

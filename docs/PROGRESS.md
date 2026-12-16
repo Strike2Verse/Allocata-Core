@@ -12,7 +12,8 @@
 - Phase 10 complete
 - Phase 11 complete
 - Phase 12 complete
-- Next: Phase 13, step 1 (release a claim in Redis)
+- Phase 13 complete
+- Next: Phase 14
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -134,12 +135,12 @@ Taking a seat becomes one uninterruptible step inside Redis, so two buyers canno
 
 ## Phase 13: Hold service and endpoint
 A buyer can hold a seat through the API for the first time. Redis decides who gets the seat, and PostgreSQL saves the hold as the durable record. Holds do not expire yet (Phase 16).
-- [ ] Release a claim in Redis: put the seat back in the free set and remove the buyer from the holders, in one step
-- [ ] Hold service: claim in Redis, save a 10-minute hold and mark the seat HELD in one database transaction, and release the claim if saving fails
-- [ ] `POST /events/{eventId}/holds` for buyers only: 201 with the hold id and expiry; a taken seat is SEATS_SOLD_OUT (422), a second hold is HOLD_ALREADY_EXISTS (409), a DRAFT or another tenant's event is NOT_FOUND
-- [ ] At startup, rebuild both the free seats and the holders from the database
-- [ ] Test the endpoint, including a failed save and many buyers asking for one seat
-- [ ] Update this file with what was built and any decisions
+- [x] Release a claim in Redis: put the seat back in the free set and remove the buyer from the holders, in one step (`scripts/release_seat.lua` and `SeatClaimer.release`; releasing twice changes nothing)
+- [x] Hold service: claim in Redis, save a 10-minute hold and mark the seat HELD in one database transaction, and release the claim if saving fails (`HoldService` starts the transaction with `TransactionTemplate`, so a failure at commit also releases the claim)
+- [x] `POST /events/{eventId}/holds` for buyers only: 201 with the hold id and expiry; a taken seat is SEATS_SOLD_OUT (422), a second hold is HOLD_ALREADY_EXISTS (409), a DRAFT or another tenant's event is NOT_FOUND (`HoldController`; the body is `{"seat_id": ...}`, admins get 403)
+- [x] At startup, rebuild both the free seats and the holders from the database (`FreeSeatLoader` fills the holders from the ACTIVE holds of each on-sale event)
+- [x] Test the endpoint, including a failed save and many buyers asking for one seat (`HoldEndpointTest`, 8 tests on throwaway `postgres:16-alpine` and `redis:7-alpine` containers; with 20 buyers on one seat exactly one gets 201)
+- [x] Update this file with what was built and any decisions (Phase 13 built: buyers can hold a seat through the API; 159 tests pass in total; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -255,3 +256,9 @@ A buyer can hold a seat through the API for the first time. Redis decides who ge
   must keep Redis and the database consistent.
 - Phase 13 scope: only buyers hold seats, so admins get FORBIDDEN. Redis is the fast first check and the unique index on
   active holds is the final one. A taken seat answers SEATS_SOLD_OUT with a message about that seat, not the whole event.
+- If the database says a claimed seat is already taken, only the buyer is removed from the holders, so Redis stops
+  offering the seat. Any other failure releases the claim.
+- One seat per buyer per event is enforced only by Redis; the database does not check it.
+- The startup rebuild runs after the app starts accepting requests, so it can miss a hold made while it runs. Fix it
+  in Phase 16, and in any case before real users or more than one app instance.
+- Holds are saved with an expiry time, but nothing expires them until Phase 16.
