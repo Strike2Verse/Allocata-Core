@@ -13,7 +13,7 @@
 - Phase 11 complete
 - Phase 12 complete
 - Phase 13 complete
-- Next: Phase 14
+- Next: Phase 14, step 1 (many buyers, few seats)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -142,6 +142,14 @@ A buyer can hold a seat through the API for the first time. Redis decides who ge
 - [x] Test the endpoint, including a failed save and many buyers asking for one seat (`HoldEndpointTest`, 8 tests on throwaway `postgres:16-alpine` and `redis:7-alpine` containers; with 20 buyers on one seat exactly one gets 201)
 - [x] Update this file with what was built and any decisions (Phase 13 built: buyers can hold a seat through the API; 159 tests pass in total; decisions are listed under Decisions)
 
+## Phase 14: Concurrency tests
+Prove that holding seats stays correct when many buyers ask at the same moment. These are tests only, unless one finds a bug. Speed is measured later (Phase 20).
+- [ ] Shared setup for the race tests, and 1000 buyers on 5 free seats: exactly 5 holds, everyone else is told the seat is taken
+- [ ] One buyer asking for many seats at once gets exactly one hold
+- [ ] Many buyers on random seats: never more holds than seats, no seat held twice, and Redis and the database agree
+- [ ] Test that the seat `version` stops two updates from overwriting each other
+- [ ] Update this file with what was built and any decisions
+
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
 - Domain: event ticketing. Allocata is the allocation engine, ticketing is its use case.
@@ -262,3 +270,5 @@ A buyer can hold a seat through the API for the first time. Redis decides who ge
 - The startup rebuild runs after the app starts accepting requests, so it can miss a hold made while it runs. Fix it
   in Phase 16, and in any case before real users or more than one app instance.
 - Holds are saved with an expiry time, but nothing expires them until Phase 16.
+- Phase 14 scope: the race tests go through the hold service or endpoint, not only the Redis script, and check the database
+  too. The library plan's "stock never goes negative" becomes "never more holds than seats".
