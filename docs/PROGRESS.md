@@ -14,7 +14,7 @@
 - Phase 12 complete
 - Phase 13 complete
 - Phase 14 complete
-- Next: Phase 15
+- Next: Phase 15, step 1 (require the Idempotency-Key header)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -151,6 +151,14 @@ Prove that holding seats stays correct when many buyers ask at the same moment. 
 - [x] Test that the seat `version` stops two updates from overwriting each other (saving an old copy of a seat fails with `OptimisticLockingFailureException`)
 - [x] Update this file with what was built and any decisions (Phase 14 done: the race tests passed with no change to the app code; 163 tests pass in total)
 
+## Phase 15: Idempotency key
+A request sent twice is done only once. The client sends an `Idempotency-Key` header, and a retry with the same key gets the saved answer. Redis keeps the keys.
+- [ ] Require the `Idempotency-Key` header on `POST /events/{eventId}/holds`: missing or invalid is VALIDATION_FAILED
+- [ ] Mark a key as in progress in Redis for 60 seconds; a repeat during that time is REQUEST_IN_PROGRESS (409)
+- [ ] Save the final answer for 24 hours and return it to later repeats; the same key with a different request is rejected
+- [ ] Test that three identical requests create one hold and get the same answer
+- [ ] Update this file and the README with what was built and any decisions
+
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
 - Domain: event ticketing. Allocata is the allocation engine, ticketing is its use case.
@@ -276,3 +284,6 @@ Prove that holding seats stays correct when many buyers ask at the same moment. 
 - The race tests call `HoldService` directly, not the HTTP endpoint. They prove the holds stay correct, not how fast the
   app is; speed is measured in Phase 20.
 - The seat `version` is now tested, which closes the Phase 7 note that it was not.
+- Phase 15 scope: only the hold endpoint needs a key for now. The library plan asks for it on every change; admin
+  actions can get it later, and login does not need it. The same key with a different request is rejected (not in the
+  library plan). Server errors (500) are not saved, so a retry can try again.
