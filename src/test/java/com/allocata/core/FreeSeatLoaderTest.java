@@ -26,11 +26,18 @@ import com.allocata.core.event.Event;
 import com.allocata.core.event.EventRepository;
 import com.allocata.core.hold.FreeSeatKeys;
 import com.allocata.core.hold.FreeSeatLoader;
+import com.allocata.core.hold.HoldKeys;
+import com.allocata.core.hold.HoldStatus;
+import com.allocata.core.hold.SeatHold;
+import com.allocata.core.hold.SeatHoldRepository;
 import com.allocata.core.seat.Seat;
 import com.allocata.core.seat.SeatRepository;
 import com.allocata.core.seat.SeatStatus;
 import com.allocata.core.tenant.Tenant;
 import com.allocata.core.tenant.TenantRepository;
+import com.allocata.core.user.User;
+import com.allocata.core.user.UserRepository;
+import com.allocata.core.user.UserRole;
 
 /**
  * Checks that the free seat sets in a real Redis match the database, on throwaway Postgres
@@ -74,6 +81,12 @@ class FreeSeatLoaderTest {
 
 	@Autowired
 	private SeatRepository seats;
+
+	@Autowired
+	private SeatHoldRepository holds;
+
+	@Autowired
+	private UserRepository users;
 
 	@BeforeEach
 	void emptyRedis() {
@@ -143,7 +156,31 @@ class FreeSeatLoaderTest {
 		assertThat(redis.hasKey(keyOf(event))).isFalse();
 	}
 
+	@Test
+	void holdersSetHasExactlyTheBuyersWithAnActiveHold() {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		User holder = newBuyer(tenant);
+		User formerHolder = newBuyer(tenant);
+		holds.save(new SeatHold(tenant.getId(), newSeat(event, "A1", SeatStatus.HELD).getId(), holder.getId(),
+				Instant.now().plus(10, ChronoUnit.MINUTES)));
+		SeatHold released = new SeatHold(tenant.getId(), newSeat(event, "A2", SeatStatus.AVAILABLE).getId(),
+				formerHolder.getId(), Instant.now());
+		ReflectionTestUtils.setField(released, "status", HoldStatus.RELEASED);
+		holds.save(released);
+		String holdersKey = HoldKeys.forEvent(tenant.getId(), event.getId());
+		redis.opsForSet().add(holdersKey, "leftover-id");
+
+		load();
+
+		assertThat(redis.opsForSet().members(holdersKey)).containsExactly(holder.getId().toString());
+	}
+
 	// Helpers
+
+	private User newBuyer(Tenant tenant) {
+		return users.save(new User(tenant.getId(), UUID.randomUUID() + "@example.com", UserRole.BUYER, null));
+	}
 
 	private void load() {
 		loader.run(new DefaultApplicationArguments());
