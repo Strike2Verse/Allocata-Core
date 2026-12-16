@@ -6,11 +6,13 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.allocata.core.api.ApiResponse;
 import com.allocata.core.api.RequestIds;
+import com.allocata.core.idempotency.IdempotencyKey;
 import com.allocata.core.security.CurrentUser;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -34,7 +36,9 @@ public class HoldController {
 	@PostMapping("/events/{eventId}/holds")
 	@ResponseStatus(HttpStatus.CREATED)
 	public ApiResponse<HoldResponse> create(CurrentUser user, @PathVariable UUID eventId,
+			@RequestHeader(IdempotencyKey.HEADER) String idempotencyKey,
 			@Valid @RequestBody CreateHoldRequest request, HttpServletRequest http) {
+		IdempotencyKey.check(idempotencyKey);
 		SeatHold hold = holdService.hold(user, eventId, request.seatId());
 		return ApiResponse.ok(HoldResponse.from(hold), RequestIds.traceId(http));
 	}
