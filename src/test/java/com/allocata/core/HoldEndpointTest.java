@@ -47,6 +47,7 @@ import com.allocata.core.hold.HoldKeys;
 import com.allocata.core.hold.HoldStatus;
 import com.allocata.core.hold.SeatHold;
 import com.allocata.core.hold.SeatHoldRepository;
+import com.allocata.core.idempotency.Idempotency;
 import com.allocata.core.seat.Seat;
 import com.allocata.core.seat.SeatRepository;
 import com.allocata.core.seat.SeatStatus;
@@ -217,6 +218,43 @@ class HoldEndpointTest {
 
 		assertThat(statusOf(seat)).isEqualTo(SeatStatus.AVAILABLE);
 		assertThat(holders(event)).isEmpty();
+	}
+
+	@Test
+	void aKeyThatIsStillInProgressIsRejected() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		Seat seat = newSeat(event, "A1");
+		User buyer = newUser(tenant, UserRole.BUYER);
+		User otherBuyer = newUser(tenant, UserRole.BUYER);
+		load();
+		// Stands for a first request that has not finished.
+		redis.opsForValue().set(Idempotency.redisKey(tenant.getId(), buyer.getId(), "key-1"), "IN_PROGRESS");
+
+		hold(event, seat, buyer, "key-1")
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.error.code").value("REQUEST_IN_PROGRESS"));
+		assertThat(statusOf(seat)).isEqualTo(SeatStatus.AVAILABLE);
+
+		// Keys belong to one user, so the same value from someone else is not blocked.
+		hold(event, seat, otherBuyer, "key-1").andExpect(status().isCreated());
+	}
+
+	@Test
+	void theMarkIsRemovedWhenTheRequestEnds() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		Seat seat = newSeat(event, "A1");
+		User buyer = newUser(tenant, UserRole.BUYER);
+		load();
+		String name = Idempotency.redisKey(tenant.getId(), buyer.getId(), "key-1");
+
+		hold(event, seat, buyer, "key-1").andExpect(status().isCreated());
+		assertThat(redis.hasKey(name)).isFalse();
+
+		// A request that fails removes its mark too.
+		hold(event, seat, buyer, "key-1").andExpect(status().isConflict());
+		assertThat(redis.hasKey(name)).isFalse();
 	}
 
 	@Test

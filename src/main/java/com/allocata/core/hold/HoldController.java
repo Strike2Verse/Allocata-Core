@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.allocata.core.api.ApiResponse;
 import com.allocata.core.api.RequestIds;
+import com.allocata.core.idempotency.Idempotency;
 import com.allocata.core.idempotency.IdempotencyKey;
 import com.allocata.core.security.CurrentUser;
 
@@ -27,19 +28,23 @@ public class HoldController {
 
 	private final HoldService holdService;
 
-	public HoldController(HoldService holdService) {
+	private final Idempotency idempotency;
+
+	public HoldController(HoldService holdService, Idempotency idempotency) {
 		this.holdService = holdService;
+		this.idempotency = idempotency;
 	}
 
 	@Operation(summary = "Hold a seat",
-			description = "Buyers only. The seat is held for 10 minutes. A buyer can hold one seat per event.")
+			description = "Buyers only. The seat is held for 10 minutes. A buyer can hold one seat per event. "
+					+ "A repeat sent while the first request is running gets 409 REQUEST_IN_PROGRESS.")
 	@PostMapping("/events/{eventId}/holds")
 	@ResponseStatus(HttpStatus.CREATED)
 	public ApiResponse<HoldResponse> create(CurrentUser user, @PathVariable UUID eventId,
 			@RequestHeader(IdempotencyKey.HEADER) String idempotencyKey,
 			@Valid @RequestBody CreateHoldRequest request, HttpServletRequest http) {
-		IdempotencyKey.check(idempotencyKey);
-		SeatHold hold = holdService.hold(user, eventId, request.seatId());
+		SeatHold hold = idempotency.once(user, idempotencyKey,
+				() -> holdService.hold(user, eventId, request.seatId()));
 		return ApiResponse.ok(HoldResponse.from(hold), RequestIds.traceId(http));
 	}
 }
