@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -13,6 +14,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -159,6 +161,51 @@ class HoldRaceTest {
 				.map(UUID::toString)
 				.toList());
 		assertThat(holders(event)).containsExactly(buyer.getId().toString());
+	}
+
+	@Test
+	void manyBuyersOnRandomSeatsNeverBreakTheRules() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newOnSaleEvent(tenant);
+		List<Seat> twentySeats = newSeats(event, 20);
+		List<User> buyers = newBuyers(tenant, 100);
+		load();
+
+		// A fixed seed gives the same requests on every run. Who wins still depends on timing.
+		Random random = new Random(42);
+		List<Request> requests = new ArrayList<>(500);
+		for (int i = 0; i < 500; i++) {
+			requests.add(new Request(buyers.get(random.nextInt(buyers.size())),
+					twentySeats.get(random.nextInt(twentySeats.size()))));
+		}
+
+		List<Outcome> outcomes = fireTogether(event, requests);
+
+		// Who wins is unknown, so these are the rules that must hold whoever it is.
+		assertThat(outcomes).extracting(Outcome::error)
+				.containsOnly(null, ErrorCode.SEATS_SOLD_OUT, ErrorCode.HOLD_ALREADY_EXISTS);
+		List<UUID> winners = outcomes.stream()
+				.filter(outcome -> outcome.error() == null)
+				.map(Outcome::buyerId)
+				.toList();
+		assertThat(winners).isNotEmpty().hasSizeLessThanOrEqualTo(twentySeats.size()).doesNotHaveDuplicates();
+
+		// The database: one hold per winner, no seat held twice, and HELD exactly where there is a hold.
+		List<SeatHold> active = activeHolds(tenant);
+		assertThat(active).extracting(SeatHold::getUserId).containsExactlyInAnyOrderElementsOf(winners);
+		assertThat(active).extracting(SeatHold::getSeatId).doesNotHaveDuplicates();
+		Set<UUID> heldSeatIds = active.stream().map(SeatHold::getSeatId).collect(Collectors.toSet());
+		assertThat(twentySeats).allSatisfy(seat -> assertThat(statusOf(seat))
+				.isEqualTo(heldSeatIds.contains(seat.getId()) ? SeatStatus.HELD : SeatStatus.AVAILABLE));
+
+		// Redis agrees: the free set is the seats without a hold, and the holders are the winners.
+		assertThat(freeSeats(event)).containsExactlyInAnyOrderElementsOf(twentySeats.stream()
+				.map(Seat::getId)
+				.filter(id -> !heldSeatIds.contains(id))
+				.map(UUID::toString)
+				.toList());
+		assertThat(holders(event))
+				.containsExactlyInAnyOrderElementsOf(winners.stream().map(UUID::toString).toList());
 	}
 
 	// Running the race
