@@ -13,7 +13,8 @@
 - Phase 11 complete
 - Phase 12 complete
 - Phase 13 complete
-- Next: Phase 14, step 1 (many buyers, few seats)
+- Phase 14 complete
+- Next: Phase 15
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -144,11 +145,11 @@ A buyer can hold a seat through the API for the first time. Redis decides who ge
 
 ## Phase 14: Concurrency tests
 Prove that holding seats stays correct when many buyers ask at the same moment. These are tests only, unless one finds a bug. Speed is measured later (Phase 20).
-- [ ] Shared setup for the race tests, and 1000 buyers on 5 free seats: exactly 5 holds, everyone else is told the seat is taken
-- [ ] One buyer asking for many seats at once gets exactly one hold
-- [ ] Many buyers on random seats: never more holds than seats, no seat held twice, and Redis and the database agree
-- [ ] Test that the seat `version` stops two updates from overwriting each other
-- [ ] Update this file with what was built and any decisions
+- [x] Shared setup for the race tests, and 1000 buyers on 5 free seats: exactly 5 holds, everyone else is told the seat is taken (`HoldRaceTest` on throwaway `postgres:16-alpine` and `redis:7-alpine` containers; each buyer runs on a virtual thread and all start at one gate; 5 holds and 995 `SEATS_SOLD_OUT`)
+- [x] One buyer asking for many seats at once gets exactly one hold (50 requests for 50 free seats: 1 hold and 49 `HOLD_ALREADY_EXISTS`)
+- [x] Many buyers on random seats: never more holds than seats, no seat held twice, and Redis and the database agree (100 buyers send 500 requests for 20 seats, picked with a fixed seed)
+- [x] Test that the seat `version` stops two updates from overwriting each other (saving an old copy of a seat fails with `OptimisticLockingFailureException`)
+- [x] Update this file with what was built and any decisions (Phase 14 done: the race tests passed with no change to the app code; 163 tests pass in total)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -272,3 +273,6 @@ Prove that holding seats stays correct when many buyers ask at the same moment. 
 - Holds are saved with an expiry time, but nothing expires them until Phase 16.
 - Phase 14 scope: the race tests go through the hold service or endpoint, not only the Redis script, and check the database
   too. The library plan's "stock never goes negative" becomes "never more holds than seats".
+- The race tests call `HoldService` directly, not the HTTP endpoint. They prove the holds stay correct, not how fast the
+  app is; speed is measured in Phase 20.
+- The seat `version` is now tested, which closes the Phase 7 note that it was not.
