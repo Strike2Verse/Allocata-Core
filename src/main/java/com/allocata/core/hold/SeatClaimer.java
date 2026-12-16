@@ -10,19 +10,21 @@ import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
 /**
- * Calls the atomic Redis claim script from Java and translates its numeric reply into a
- * {@link SeatClaimResult}. No HTTP endpoint or database write happens here yet.
+ * Calls the atomic Redis scripts that claim a seat and release a claim, and translates their
+ * numeric replies. No HTTP endpoint or database write happens here yet.
  */
 @Component
 public class SeatClaimer {
 
 	private final StringRedisTemplate redis;
-	private final DefaultRedisScript<Long> script;
+	private final DefaultRedisScript<Long> claimScript;
+	private final DefaultRedisScript<Long> releaseScript;
 
-	/** Loads the Lua script once at startup so claims do not re-read the file each time. */
+	/** Loads the Lua scripts once at startup so calls do not re-read the files each time. */
 	public SeatClaimer(StringRedisTemplate redis) {
 		this.redis = redis;
-		this.script = loadScript();
+		this.claimScript = loadScript("scripts/claim_seat.lua");
+		this.releaseScript = loadScript("scripts/release_seat.lua");
 	}
 
 	/**
@@ -34,15 +36,33 @@ public class SeatClaimer {
 		Objects.requireNonNull(buyerId, "buyerId");
 		String freeKey = FreeSeatKeys.forEvent(tenantId, eventId);
 		String holdersKey = HoldKeys.forEvent(tenantId, eventId);
-		Long code = redis.execute(script, List.of(freeKey, holdersKey), seatId.toString(), buyerId.toString());
+		Long code = redis.execute(claimScript, List.of(freeKey, holdersKey), seatId.toString(), buyerId.toString());
 		return toResult(code);
 	}
 
-	private static DefaultRedisScript<Long> loadScript() {
-		DefaultRedisScript<Long> claimScript = new DefaultRedisScript<>();
-		claimScript.setLocation(new ClassPathResource("scripts/claim_seat.lua"));
-		claimScript.setResultType(Long.class);
-		return claimScript;
+	/**
+	 * Undoes a claim: the seat goes back to the free set and the buyer leaves the holders. Call it
+	 * only for a seat this buyer just claimed, because Redis does not record which seat a buyer holds.
+	 *
+	 * @return false if the buyer held nothing, in which case nothing changed
+	 */
+	public boolean release(UUID tenantId, UUID eventId, UUID seatId, UUID buyerId) {
+		Objects.requireNonNull(seatId, "seatId");
+		Objects.requireNonNull(buyerId, "buyerId");
+		String freeKey = FreeSeatKeys.forEvent(tenantId, eventId);
+		String holdersKey = HoldKeys.forEvent(tenantId, eventId);
+		Long code = redis.execute(releaseScript, List.of(freeKey, holdersKey), seatId.toString(), buyerId.toString());
+		if (code == null) {
+			throw new IllegalStateException("release_seat.lua returned null");
+		}
+		return code == 1L;
+	}
+
+	private static DefaultRedisScript<Long> loadScript(String path) {
+		DefaultRedisScript<Long> script = new DefaultRedisScript<>();
+		script.setLocation(new ClassPathResource(path));
+		script.setResultType(Long.class);
+		return script;
 	}
 
 	private static SeatClaimResult toResult(Long code) {
