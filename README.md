@@ -151,7 +151,7 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 15 (idempotency key) is complete. Built and
+**Current phase:** Phase 16 (hold expiry) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database
@@ -167,9 +167,10 @@ tested so far:
 - an endpoint where a buyer holds a seat, saved in PostgreSQL as the durable record
 - race tests where 1000 buyers ask for 5 seats at once and exactly 5 get one
 - an `Idempotency-Key` header on the hold endpoint, so a repeated request runs only once and gets the same answer
+- hold expiry: a hold not bought within 10 minutes ends, and another buyer can take the seat
 - GitHub Actions running the tests on pull requests and on `main`
 
-Hold expiry, payments and event delivery are not built yet. Next: Phase 16, hold expiry.
+Payments and event delivery are not built yet.
 
 The full checklist, the current step and the decisions made along the way
 live in [docs/PROGRESS.md](docs/PROGRESS.md).

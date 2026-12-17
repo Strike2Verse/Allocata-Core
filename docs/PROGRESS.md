@@ -15,7 +15,8 @@
 - Phase 13 complete
 - Phase 14 complete
 - Phase 15 complete
-- Next: Phase 16, step 1 (expire one hold in the database)
+- Phase 16 complete
+- Next: Phase 17 (not planned yet)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -162,11 +163,11 @@ A request sent twice is done only once. The client sends an `Idempotency-Key` he
 
 ## Phase 16: Hold expiry
 A hold that is not bought in time ends, and its seat can be taken again. A sweep job does this every few seconds. PostgreSQL is changed first, then Redis.
-- [ ] Expire one hold in the database: the hold becomes EXPIRED and its seat AVAILABLE, in one transaction; a hold already ended is left alone
-- [ ] The sweep job: find ACTIVE holds whose time has passed, expire each one, and give the seat back in Redis; one failure does not stop the rest
-- [ ] Test that an expired hold frees the seat and another buyer can take it, using holds whose time has already passed
-- [ ] Fix the startup gap: rebuild Redis before the app accepts requests
-- [ ] Update this file and the README with what was built and any decisions
+- [x] Expire one hold in the database: the hold becomes EXPIRED and its seat AVAILABLE, in one transaction; a hold already ended is left alone (`HoldExpiryService`)
+- [x] The sweep job: find ACTIVE holds whose time has passed, expire each one, and give the seat back in Redis; one failure does not stop the rest (`HoldExpirySweeper`, every 5 seconds, set by `allocata.holds.sweep-delay`; a failed Redis release is tried again on the next run)
+- [x] Test that an expired hold frees the seat and another buyer can take it, using holds whose time has already passed (`HoldExpiryTest`)
+- [x] Fix the startup gap: rebuild Redis before the app accepts requests (`FreeSeatLoader` is a `SmartLifecycle` that runs before the web server; the demo seed runs before it)
+- [x] Update this file and the README with what was built and any decisions (Phase 16 built: unpaid holds expire and their seats can be taken again; 178 tests pass in total; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -305,5 +306,8 @@ A hold that is not bought in time ends, and its seat can be taken again. A sweep
 - Basic CI was added early, before Phase 41: GitHub Actions runs all tests on pull requests to `main` and after a
   merge, and skips changes to Markdown files only.
 - Phase 16 scope: expiry only. Checkout (Phase 18) must check `expires_at` itself, because the sweep runs every few
-  seconds. Offering a freed seat to the waitlist and publishing an event come in later phases. If Redis fails after the
-  database save, the seat is free in the database but not offered until a restart.
+  seconds. Offering a freed seat to the waitlist and publishing an event come in later phases.
+- If Redis fails after the database save, the sweep tries the release again on each run. The list is kept in memory,
+  because a restart rebuilds Redis from the database anyway. A retry is dropped if the buyer already holds again.
+- The startup rebuild is safe for one app instance only. A second instance starting up could undo a claim made through
+  the first. Fix it before running more than one.
