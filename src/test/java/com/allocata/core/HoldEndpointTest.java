@@ -58,6 +58,7 @@ import com.allocata.core.tenant.TenantRepository;
 import com.allocata.core.user.User;
 import com.allocata.core.user.UserRepository;
 import com.allocata.core.user.UserRole;
+import com.jayway.jsonpath.JsonPath;
 
 /**
  * The hold endpoint from end to end: real requests with a real token, down to throwaway
@@ -296,6 +297,57 @@ class HoldEndpointTest {
 	}
 
 	@Test
+	void threeIdenticalRequestsCreateOneHoldAndGetTheSameAnswer() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		Seat seat = newSeat(event, "A1");
+		User buyer = newUser(tenant, UserRole.BUYER);
+		load();
+
+		List<Object> answers = new ArrayList<>(3);
+		for (int i = 0; i < 3; i++) {
+			String body = hold(event, seat, buyer, "key-1")
+					.andExpect(status().isCreated())
+					.andReturn().getResponse().getContentAsString();
+			// Only the data is compared: every request has its own trace id.
+			answers.add(JsonPath.read(body, "$.data"));
+		}
+
+		assertThat(answers).containsOnly(answers.getFirst());
+		assertThat(holdsOf(tenant)).hasSize(1);
+		assertThat(holders(event)).containsExactly(buyer.getId().toString());
+	}
+
+	@Test
+	void identicalRequestsSentTogetherCreateOneHold() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		Seat seat = newSeat(event, "A1");
+		User buyer = newUser(tenant, UserRole.BUYER);
+		load();
+
+		CountDownLatch go = new CountDownLatch(1);
+		List<Future<Integer>> futures = new ArrayList<>(3);
+		List<Integer> statuses = new ArrayList<>(3);
+		try (ExecutorService pool = Executors.newFixedThreadPool(3)) {
+			for (int i = 0; i < 3; i++) {
+				futures.add(pool.submit(() -> {
+					assertThat(go.await(10, TimeUnit.SECONDS)).isTrue();
+					return hold(event, seat, buyer, "key-1").andReturn().getResponse().getStatus();
+				}));
+			}
+			go.countDown();
+			for (Future<Integer> future : futures) {
+				statuses.add(future.get(30, TimeUnit.SECONDS));
+			}
+		}
+
+		// Timing decides whether a repeat finds the first still running (409) or finished (201).
+		assertThat(statuses).contains(201).containsOnly(201, 409);
+		assertThat(holdsOf(tenant)).hasSize(1);
+	}
+
+	@Test
 	void aFailedSaveReleasesTheClaim() throws Exception {
 		Tenant tenant = newTenant();
 		Event event = newEvent(tenant, true);
@@ -406,6 +458,10 @@ class HoldEndpointTest {
 			request.header("Idempotency-Key", key);
 		}
 		return mockMvc.perform(request);
+	}
+
+	private List<SeatHold> holdsOf(Tenant tenant) {
+		return holds.findAll().stream().filter(hold -> hold.getTenantId().equals(tenant.getId())).toList();
 	}
 
 	private SeatStatus statusOf(Seat seat) {
