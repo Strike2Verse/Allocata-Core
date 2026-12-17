@@ -1,6 +1,7 @@
 package com.allocata.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -8,6 +9,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -17,16 +19,22 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import com.allocata.core.api.ApiException;
+import com.allocata.core.api.ErrorCode;
 import com.allocata.core.event.Event;
 import com.allocata.core.event.EventRepository;
 import com.allocata.core.hold.ExpiredHold;
+import com.allocata.core.hold.FreeSeatLoader;
 import com.allocata.core.hold.HoldExpiryService;
+import com.allocata.core.hold.HoldExpirySweeper;
+import com.allocata.core.hold.HoldService;
 import com.allocata.core.hold.HoldStatus;
 import com.allocata.core.hold.SeatHold;
 import com.allocata.core.hold.SeatHoldRepository;
 import com.allocata.core.seat.Seat;
 import com.allocata.core.seat.SeatRepository;
 import com.allocata.core.seat.SeatStatus;
+import com.allocata.core.security.CurrentUser;
 import com.allocata.core.tenant.Tenant;
 import com.allocata.core.tenant.TenantRepository;
 import com.allocata.core.user.User;
@@ -65,6 +73,15 @@ class HoldExpiryTest {
 
 	@Autowired
 	private HoldExpiryService expiry;
+
+	@Autowired
+	private HoldExpirySweeper sweeper;
+
+	@Autowired
+	private HoldService holdService;
+
+	@Autowired
+	private FreeSeatLoader loader;
 
 	@Autowired
 	private TenantRepository tenants;
@@ -115,7 +132,47 @@ class HoldExpiryTest {
 		assertThat(seatStatusOf(converted)).isEqualTo(SeatStatus.HELD);
 	}
 
+	@Test
+	void anotherBuyerCanTakeTheSeatOfAnExpiredHold() {
+		Tenant tenant = tenants.save(new Tenant("Test Tenant", "tenant-" + UUID.randomUUID()));
+		CurrentUser first = newBuyer(tenant, "first@example.com");
+		CurrentUser second = newBuyer(tenant, "second@example.com");
+		Event event = new Event(tenant.getId(), "Test Show", "Test Hall", Instant.now().plus(30, ChronoUnit.DAYS));
+		event.putOnSale();
+		events.save(event);
+		Seat seat = seats.save(new Seat(tenant.getId(), event.getId(), "A1", 5000));
+		Seat otherSeat = seats.save(new Seat(tenant.getId(), event.getId(), "A2", 5000));
+		loader.run(new DefaultApplicationArguments());
+
+		SeatHold hold = holdService.hold(first, event.getId(), seat.getId());
+		assertThatThrownBy(() -> holdService.hold(second, event.getId(), seat.getId()))
+				.isInstanceOfSatisfying(ApiException.class,
+						e -> assertThat(e.code()).isEqualTo(ErrorCode.SEATS_SOLD_OUT));
+
+		makeOverdue(hold);
+		sweeper.sweep();
+
+		SeatHold taken = holdService.hold(second, event.getId(), seat.getId());
+		assertThat(statusOf(hold)).isEqualTo(HoldStatus.EXPIRED);
+		assertThat(statusOf(taken)).isEqualTo(HoldStatus.ACTIVE);
+		assertThat(seatStatusOf(taken)).isEqualTo(SeatStatus.HELD);
+		// The first buyer is no longer counted as holding, so they can hold a seat again.
+		assertThat(statusOf(holdService.hold(first, event.getId(), otherSeat.getId()))).isEqualTo(HoldStatus.ACTIVE);
+	}
+
 	// Helpers
+
+	private CurrentUser newBuyer(Tenant tenant, String email) {
+		User buyer = users.save(new User(tenant.getId(), email, UserRole.BUYER));
+		return new CurrentUser(buyer.getId(), tenant.getId(), UserRole.BUYER);
+	}
+
+	/** Moves the expiry time into the past, so the test does not wait 10 minutes. */
+	private void makeOverdue(SeatHold hold) {
+		SeatHold saved = holds.findById(hold.getId()).orElseThrow();
+		ReflectionTestUtils.setField(saved, "expiresAt", Instant.now().minus(1, ChronoUnit.MINUTES));
+		holds.save(saved);
+	}
 
 	/** A held seat of a new tenant with one hold on it. */
 	private SeatHold newHold(Instant expiresAt, HoldStatus status) {
