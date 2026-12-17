@@ -14,7 +14,8 @@
 - Phase 12 complete
 - Phase 13 complete
 - Phase 14 complete
-- Next: Phase 15, step 1 (require the Idempotency-Key header)
+- Phase 15 complete
+- Next: Phase 16
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -153,11 +154,11 @@ Prove that holding seats stays correct when many buyers ask at the same moment. 
 
 ## Phase 15: Idempotency key
 A request sent twice is done only once. The client sends an `Idempotency-Key` header, and a retry with the same key gets the saved answer. Redis keeps the keys.
-- [ ] Require the `Idempotency-Key` header on `POST /events/{eventId}/holds`: missing or invalid is VALIDATION_FAILED
-- [ ] Mark a key as in progress in Redis for 60 seconds; a repeat during that time is REQUEST_IN_PROGRESS (409)
-- [ ] Save the final answer for 24 hours and return it to later repeats; the same key with a different request is rejected
-- [ ] Test that three identical requests create one hold and get the same answer
-- [ ] Update this file and the README with what was built and any decisions
+- [x] Require the `Idempotency-Key` header on `POST /events/{eventId}/holds`: missing or invalid is VALIDATION_FAILED (`IdempotencyKey`; 1 to 64 letters, digits, dots, dashes or underscores)
+- [x] Mark a key as in progress in Redis for 60 seconds; a repeat during that time is REQUEST_IN_PROGRESS (409) (`Idempotency` uses one `SET NX` command; keys belong to one user of one tenant)
+- [x] Save the final answer for 24 hours and return it to later repeats; the same key with a different request is rejected (success and client error answers are saved as JSON; a different request is VALIDATION_FAILED)
+- [x] Test that three identical requests create one hold and get the same answer (`HoldEndpointTest`, one after another and at the same moment)
+- [x] Update this file and the README with what was built and any decisions (Phase 15 built: a repeated hold request runs only once; 170 tests pass in total; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -287,3 +288,11 @@ A request sent twice is done only once. The client sends an `Idempotency-Key` he
 - Phase 15 scope: only the hold endpoint needs a key for now. The library plan asks for it on every change; admin
   actions can get it later, and login does not need it. The same key with a different request is rejected (not in the
   library plan). Server errors (500) are not saved, so a retry can try again.
+- Idempotency is a small service that the hold endpoint calls, not a servlet filter, so the flow is easy to read.
+- Error answers such as SEATS_SOLD_OUT are saved too: a key stands for one attempt, and a new attempt needs a new key.
+- Limits: a request that runs longer than 60 seconds loses its mark, and if Redis cannot save the answer, a repeat
+  runs again. The one-seat-per-buyer rule and the database still stop a second hold.
+- Fix for later: when charges arrive (Phase 31), keep the key in PostgreSQL in the same transaction as the change, so a
+  repeat can never charge twice. The hold endpoint can move to the same way then.
+- Basic CI was added early, before Phase 41: GitHub Actions runs all tests on pull requests to `main` and after a
+  merge, and skips changes to Markdown files only.
