@@ -133,7 +133,7 @@ Every response has the same shape. A failure carries one of these codes:
 | `NOT_FOUND` | 404 | It does not exist, or you may not see it |
 | `METHOD_NOT_ALLOWED` | 405 | The address exists, but not for this method |
 | `HOLD_ALREADY_EXISTS` | 409 | You already hold a seat for this event |
-| `REQUEST_IN_PROGRESS` | 409 | Reserved for repeated requests |
+| `REQUEST_IN_PROGRESS` | 409 | The same request is still being processed |
 | `HOLD_EXPIRED` | 410 | Reserved for seat holds |
 | `SEATS_SOLD_OUT` | 422 | The seat you asked for is already taken |
 | `RATE_LIMITED` | 429 | Reserved for rate limiting |
@@ -151,7 +151,7 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 14 (concurrency tests) is complete. Built and
+**Current phase:** Phase 15 (idempotency key) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database
@@ -166,8 +166,10 @@ tested so far:
   claim a seat under concurrency
 - an endpoint where a buyer holds a seat, saved in PostgreSQL as the durable record
 - race tests where 1000 buyers ask for 5 seats at once and exactly 5 get one
+- an `Idempotency-Key` header on the hold endpoint, so a repeated request runs only once and gets the same answer
+- GitHub Actions running the tests on pull requests and on `main`
 
-Hold expiry, payments and event delivery are not built yet. Next: Phase 15.
+Hold expiry, payments and event delivery are not built yet. Next: Phase 16, hold expiry.
 
 The full checklist, the current step and the decisions made along the way
 live in [docs/PROGRESS.md](docs/PROGRESS.md).
