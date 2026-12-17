@@ -11,6 +11,8 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+import com.allocata.core.state.StatusRules;
+
 /** A show or match that sells seats. Maps to the events table. */
 @Entity
 @Table(name = "events")
@@ -53,9 +55,14 @@ public class Event {
 		this.createdAt = Instant.now();
 	}
 
-	/** Used only by the demo seed for now. The state machine phase adds the real status rules. */
+	/** Opens the sale of a draft event. */
 	public void putOnSale() {
-		this.status = EventStatus.ON_SALE;
+		this.status = StatusRules.change(status, EventStatus.ON_SALE);
+	}
+
+	/** Ends the sale. A closed event cannot be opened again. */
+	public void close() {
+		this.status = StatusRules.change(status, EventStatus.CLOSED);
 	}
 
 	public UUID getId() {

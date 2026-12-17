@@ -12,6 +12,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
+import com.allocata.core.state.StatusRules;
+
 /** One seat of one event. Maps to the seats table. */
 @Entity
 @Table(name = "seats")
@@ -63,20 +65,19 @@ public class Seat {
 		this.createdAt = Instant.now();
 	}
 
-	/** Marks a free seat as held. Anything else is a programming error, so the caller checks first. */
+	/** Marks a free seat as held. Anything else is refused, so the caller checks first. */
 	public void hold() {
-		if (status != SeatStatus.AVAILABLE) {
-			throw new IllegalStateException("Only an AVAILABLE seat can be held, this one is " + status);
-		}
-		this.status = SeatStatus.HELD;
+		this.status = StatusRules.change(status, SeatStatus.HELD);
 	}
 
 	/** Makes a held seat free again. A sold seat stays sold. */
 	public void free() {
-		if (status != SeatStatus.HELD) {
-			throw new IllegalStateException("Only a HELD seat can be freed, this one is " + status);
-		}
-		this.status = SeatStatus.AVAILABLE;
+		this.status = StatusRules.change(status, SeatStatus.AVAILABLE);
+	}
+
+	/** Marks a held seat as sold, which is final. */
+	public void sell() {
+		this.status = StatusRules.change(status, SeatStatus.SOLD);
 	}
 
 	public UUID getId() {
