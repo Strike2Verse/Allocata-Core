@@ -1,8 +1,11 @@
 name: CI
 
-# Build and test every pull request, and main again after a merge. A change to Markdown
-# files only is skipped, because no test reads them. Before making this check required,
-# remove the skip, or a docs pull request would wait for it for ever.
+# Build and test every pull request. A change to Markdown files only is skipped, because no
+# test reads them. Before making this check required, remove the skip, or a docs pull request
+# would wait for it for ever.
+#
+# After a merge, main is tested only when pom.xml changed. That run saves the new Maven
+# downloads, which later pull requests reuse.
 on:
   pull_request:
     branches: [main]
@@ -10,8 +13,8 @@ on:
       - '**.md'
   push:
     branches: [main]
-    paths-ignore:
-      - '**.md'
+    paths:
+      - 'pom.xml'
 
 # The job only needs to read the code.
 permissions:
