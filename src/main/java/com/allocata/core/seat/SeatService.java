@@ -1,5 +1,6 @@
 package com.allocata.core.seat;
 
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -9,7 +10,10 @@ import org.springframework.stereotype.Service;
 import com.allocata.core.api.ApiException;
 import com.allocata.core.api.ErrorCode;
 import com.allocata.core.api.PageResponse;
+import com.allocata.core.event.EventResponse;
 import com.allocata.core.event.EventService;
+import com.allocata.core.event.EventStatus;
+import com.allocata.core.hold.FreeSeats;
 import com.allocata.core.security.CurrentUser;
 
 /**
@@ -22,16 +26,20 @@ public class SeatService {
 	private final SeatRepository seats;
 	private final EventService events;
 
-	public SeatService(SeatRepository seats, EventService events) {
+	private final FreeSeats freeSeats;
+
+	public SeatService(SeatRepository seats, EventService events, FreeSeats freeSeats) {
 		this.seats = seats;
 		this.events = events;
+		this.freeSeats = freeSeats;
 	}
 
 	public SeatResponse create(CurrentUser user, UUID eventId, CreateSeatRequest request) {
-		events.get(user, eventId);
+		EventResponse event = events.get(user, eventId);
 		Seat seat = new Seat(user.tenantId(), eventId, request.label(), request.priceCents());
+		Seat saved;
 		try {
-			return SeatResponse.from(seats.saveAndFlush(seat));
+			saved = seats.saveAndFlush(seat);
 		}
 		catch (DataIntegrityViolationException e) {
 			// The database guarantees one label per event, even when two requests arrive together.
@@ -40,6 +48,11 @@ public class SeatService {
 			}
 			throw e;
 		}
+		// A draft's seats are offered when it is published.
+		if (event.status() == EventStatus.ON_SALE) {
+			freeSeats.offer(user.tenantId(), eventId, List.of(saved.getId()));
+		}
+		return SeatResponse.from(saved);
 	}
 
 	public PageResponse<SeatResponse> list(CurrentUser user, UUID eventId, Pageable pageable) {

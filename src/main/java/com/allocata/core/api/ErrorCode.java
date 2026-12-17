@@ -15,6 +15,7 @@ public enum ErrorCode {
 	METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "This method is not supported here"),
 	HOLD_ALREADY_EXISTS(HttpStatus.CONFLICT, "You already hold a seat for this event"),
 	REQUEST_IN_PROGRESS(HttpStatus.CONFLICT, "The same request is still being processed"),
+	INVALID_STATE_TRANSITION(HttpStatus.CONFLICT, "This change is not allowed in the current status"),
 	HOLD_EXPIRED(HttpStatus.GONE, "The seat hold has expired"),
 	SEATS_SOLD_OUT(HttpStatus.UNPROCESSABLE_CONTENT, "No seats are left"),
 	RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many requests, try again later"),
