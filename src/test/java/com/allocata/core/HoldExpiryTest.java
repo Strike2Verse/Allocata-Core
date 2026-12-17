@@ -9,7 +9,6 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -142,7 +141,7 @@ class HoldExpiryTest {
 		events.save(event);
 		Seat seat = seats.save(new Seat(tenant.getId(), event.getId(), "A1", 5000));
 		Seat otherSeat = seats.save(new Seat(tenant.getId(), event.getId(), "A2", 5000));
-		loader.run(new DefaultApplicationArguments());
+		loader.load();
 
 		SeatHold hold = holdService.hold(first, event.getId(), seat.getId());
 		assertThatThrownBy(() -> holdService.hold(second, event.getId(), seat.getId()))

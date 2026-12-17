@@ -22,7 +22,6 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -419,7 +418,7 @@ class HoldEndpointTest {
 	// Helpers
 
 	private void load() {
-		loader.run(new DefaultApplicationArguments());
+		loader.load();
 	}
 
 	private Tenant newTenant() {

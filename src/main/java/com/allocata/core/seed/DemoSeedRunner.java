@@ -5,10 +5,8 @@ import java.time.temporal.ChronoUnit;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.ApplicationRunner;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.context.annotation.Profile;
-import org.springframework.core.annotation.Order;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,8 +29,7 @@ import com.allocata.core.user.UserRole;
  */
 @Component
 @Profile("demo")
-@Order(1) // before the seats are copied to Redis
-public class DemoSeedRunner implements ApplicationRunner {
+public class DemoSeedRunner implements SmartInitializingSingleton {
 
 	private static final Logger log = LoggerFactory.getLogger(DemoSeedRunner.class);
 
@@ -58,9 +55,10 @@ public class DemoSeedRunner implements ApplicationRunner {
 		this.passwordEncoder = passwordEncoder;
 	}
 
+	/** Runs once all beans exist, so before the seats are copied to Redis and before any request. */
 	@Override
 	@Transactional
-	public void run(ApplicationArguments args) {
+	public void afterSingletonsInstantiated() {
 		seedTenant("Demo Arena", "demo-arena", "arena", "Demo Arena Hall",
 				"Demo Rock Night", "Demo Jazz Evening");
 		seedTenant("Demo Theatre", "demo-theatre", "theatre", "Demo Theatre Stage",

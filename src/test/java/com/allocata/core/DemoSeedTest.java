@@ -7,7 +7,6 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -143,7 +142,7 @@ class DemoSeedTest {
 		long eventCount = events.count();
 		long seatCount = seats.count();
 
-		seed.run(new DefaultApplicationArguments());
+		seed.afterSingletonsInstantiated();
 
 		assertThat(tenants.count()).isEqualTo(tenantCount).isEqualTo(2);
 		assertThat(users.count()).isEqualTo(userCount).isEqualTo(8);

@@ -4,9 +4,7 @@ import java.util.List;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.ApplicationRunner;
-import org.springframework.core.annotation.Order;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.RedisOperations;
 import org.springframework.data.redis.core.SessionCallback;
@@ -22,14 +20,16 @@ import com.allocata.core.seat.SeatStatus;
 
 /**
  * Copies the free seats and the holders of every event on sale from the database into Redis
- * when the app starts. The database is the record; the sets are rebuilt from it each time. It
- * runs after the demo seed, and if Redis cannot be reached the app does not start.
+ * when the app starts. The database is the record; the sets are rebuilt from it each time.
+ *
+ * <p>It runs before the web server starts, so no request can hold a seat while the sets are
+ * being rebuilt. The demo seed has already run by then. If Redis cannot be reached the app
+ * does not start.
  *
  * <p>The copy is made only at startup, so a seat added later is not in Redis until a restart.
  */
 @Component
-@Order(2)
-public class FreeSeatLoader implements ApplicationRunner {
+public class FreeSeatLoader implements SmartLifecycle {
 
 	private static final Logger log = LoggerFactory.getLogger(FreeSeatLoader.class);
 
@@ -37,6 +37,7 @@ public class FreeSeatLoader implements ApplicationRunner {
 	private final SeatRepository seats;
 	private final SeatHoldRepository holds;
 	private final StringRedisTemplate redis;
+	private volatile boolean running;
 
 	public FreeSeatLoader(EventRepository events, SeatRepository seats, SeatHoldRepository holds,
 			StringRedisTemplate redis) {
@@ -46,8 +47,31 @@ public class FreeSeatLoader implements ApplicationRunner {
 		this.redis = redis;
 	}
 
+	/** Lower phases start first, and the web server has a much higher one. */
 	@Override
-	public void run(ApplicationArguments args) {
+	public int getPhase() {
+		return 0;
+	}
+
+	@Override
+	public void start() {
+		load();
+		running = true;
+	}
+
+	/** Nothing to close; the sets stay in Redis. */
+	@Override
+	public void stop() {
+		running = false;
+	}
+
+	@Override
+	public boolean isRunning() {
+		return running;
+	}
+
+	/** Rebuilds both sets of every event on sale. */
+	public void load() {
 		List<Event> onSale = events.findByStatus(EventStatus.ON_SALE);
 		for (Event event : onSale) {
 			List<String> freeSeatIds = seats
