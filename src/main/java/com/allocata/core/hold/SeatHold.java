@@ -11,6 +11,8 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+import com.allocata.core.state.StatusRules;
+
 /**
  * A short lease on one seat for one buyer. Maps to the seat_holds table.
  * The database allows at most one ACTIVE hold per seat.
@@ -56,12 +58,19 @@ public class SeatHold {
 		this.createdAt = Instant.now();
 	}
 
-	/** Ends an active hold because its time ran out. The caller checks the status first. */
+	/** Ends an active hold because its time ran out. */
 	public void expire() {
-		if (status != HoldStatus.ACTIVE) {
-			throw new IllegalStateException("Only an ACTIVE hold can expire, this one is " + status);
-		}
-		this.status = HoldStatus.EXPIRED;
+		this.status = StatusRules.change(status, HoldStatus.EXPIRED);
+	}
+
+	/** Ends an active hold that the buyer gives up. */
+	public void release() {
+		this.status = StatusRules.change(status, HoldStatus.RELEASED);
+	}
+
+	/** Ends an active hold that became an order. */
+	public void convert() {
+		this.status = StatusRules.change(status, HoldStatus.CONVERTED);
 	}
 
 	public UUID getId() {

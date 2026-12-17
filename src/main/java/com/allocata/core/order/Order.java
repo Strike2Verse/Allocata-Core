@@ -11,6 +11,8 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+import com.allocata.core.state.StatusRules;
+
 /**
  * The checkout of one held seat. Maps to the orders table.
  * The entity name is TicketOrder because ORDER is a keyword in JPA queries.
@@ -60,6 +62,16 @@ public class Order {
 		this.priceCents = priceCents;
 		this.status = OrderStatus.PENDING;
 		this.createdAt = Instant.now();
+	}
+
+	/** Marks a pending order as paid. */
+	public void pay() {
+		this.status = StatusRules.change(status, OrderStatus.PAID);
+	}
+
+	/** Cancels a pending order. */
+	public void cancel() {
+		this.status = StatusRules.change(status, OrderStatus.CANCELLED);
 	}
 
 	public UUID getId() {
