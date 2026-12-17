@@ -19,7 +19,6 @@ import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -281,7 +280,7 @@ class HoldRaceTest {
 	// Shared setup
 
 	private void load() {
-		loader.run(new DefaultApplicationArguments());
+		loader.load();
 	}
 
 	private Tenant newTenant() {

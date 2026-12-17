@@ -10,8 +10,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -110,6 +110,12 @@ class FreeSeatLoaderTest {
 	}
 
 	@Test
+	void theStartupLoadRunsBeforeTheWebServerStarts() {
+		assertThat(loader.isRunning()).isTrue();
+		assertThat(loader.getPhase()).isLessThan(WebServerApplicationContext.START_STOP_LIFECYCLE_PHASE);
+	}
+
+	@Test
 	void draftEventsAreNotLoaded() {
 		Event draft = newEvent(newTenant(), false);
 		newSeat(draft, "A1", SeatStatus.AVAILABLE);
@@ -183,7 +189,7 @@ class FreeSeatLoaderTest {
 	}
 
 	private void load() {
-		loader.run(new DefaultApplicationArguments());
+		loader.load();
 	}
 
 	private Tenant newTenant() {
