@@ -26,7 +26,7 @@ import com.allocata.core.seat.SeatStatus;
  * being rebuilt. The demo seed has already run by then. If Redis cannot be reached the app
  * does not start.
  *
- * <p>The copy is made only at startup, so a seat added later is not in Redis until a restart.
+ * <p>Seats offered while the app runs go through {@link FreeSeats}.
  */
 @Component
 public class FreeSeatLoader implements SmartLifecycle {
