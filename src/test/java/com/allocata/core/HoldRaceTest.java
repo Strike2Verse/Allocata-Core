@@ -229,6 +229,23 @@ class HoldRaceTest {
 		assertThat(stored.getStatus()).isEqualTo(SeatStatus.HELD);
 	}
 
+	@Test
+	void anUpdateFromAnOldCopyOfAnEventIsRejected() {
+		Event draft = events.save(new Event(newTenant().getId(), "Test Show", "Test Hall",
+				Instant.now().plus(30, ChronoUnit.DAYS)));
+
+		// Two admins read the same draft before either one saves.
+		Event first = events.findById(draft.getId()).orElseThrow();
+		Event second = events.findById(draft.getId()).orElseThrow();
+
+		first.putOnSale();
+		events.save(first);
+		second.putOnSale();
+
+		assertThatThrownBy(() -> events.save(second)).isInstanceOf(OptimisticLockingFailureException.class);
+		assertThat(events.findById(draft.getId()).orElseThrow().getVersion()).isEqualTo(draft.getVersion() + 1);
+	}
+
 	// Running the race
 
 	private record Request(User buyer, Seat seat) {
