@@ -37,14 +37,16 @@ public class HoldController {
 
 	@Operation(summary = "Hold a seat",
 			description = "Buyers only. The seat is held for 10 minutes. A buyer can hold one seat per event. "
-					+ "A repeat sent while the first request is running gets 409 REQUEST_IN_PROGRESS.")
+					+ "A repeat with the same Idempotency-Key gets the same answer for 24 hours, "
+					+ "or 409 REQUEST_IN_PROGRESS while the first request is still running.")
 	@PostMapping("/events/{eventId}/holds")
 	@ResponseStatus(HttpStatus.CREATED)
 	public ApiResponse<HoldResponse> create(CurrentUser user, @PathVariable UUID eventId,
 			@RequestHeader(IdempotencyKey.HEADER) String idempotencyKey,
 			@Valid @RequestBody CreateHoldRequest request, HttpServletRequest http) {
-		SeatHold hold = idempotency.once(user, idempotencyKey,
-				() -> holdService.hold(user, eventId, request.seatId()));
-		return ApiResponse.ok(HoldResponse.from(hold), RequestIds.traceId(http));
+		String asked = "POST /events/" + eventId + "/holds seat=" + request.seatId();
+		HoldResponse hold = idempotency.once(user, idempotencyKey, asked, HoldResponse.class,
+				() -> HoldResponse.from(holdService.hold(user, eventId, request.seatId())));
+		return ApiResponse.ok(hold, RequestIds.traceId(http));
 	}
 }
