@@ -16,7 +16,7 @@
 - Phase 14 complete
 - Phase 15 complete
 - Phase 16 complete
-- Next: Phase 17 (not planned yet)
+- Next: Phase 17, step 1 (allowed status changes)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -168,6 +168,14 @@ A hold that is not bought in time ends, and its seat can be taken again. A sweep
 - [x] Test that an expired hold frees the seat and another buyer can take it, using holds whose time has already passed (`HoldExpiryTest`)
 - [x] Fix the startup gap: rebuild Redis before the app accepts requests (`FreeSeatLoader` is a `SmartLifecycle` that runs before the web server; the demo seed runs before it)
 - [x] Update this file and the README with what was built and any decisions (Phase 16 built: unpaid holds expire and their seats can be taken again; 178 tests pass in total; decisions are listed under Decisions)
+
+## Phase 17: State machine
+Events, seats, holds and orders may change status only in allowed ways. An organizer can put an event on sale and close it through the API.
+- [ ] Define the allowed status changes in one place and refuse all others: event DRAFT to ON_SALE to CLOSED; seat AVAILABLE to HELD to SOLD, or HELD back to AVAILABLE; hold ACTIVE to EXPIRED, RELEASED or CONVERTED; order PENDING to PAID or CANCELLED. Test every refused change
+- [ ] Add a version to events, so two changes at the same moment cannot both be saved
+- [ ] Admin endpoint to put an event on sale: its free seats are copied to Redis, and a seat added to an on-sale event goes to Redis too. An event with no seats is refused. If loading Redis fails, asking again loads it
+- [ ] Admin endpoint to close an event: its Redis sets are removed and no new hold is accepted. The event is checked again when a hold is saved, so a hold made while closing is refused
+- [ ] Update this file and the README with what was built and any decisions
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
