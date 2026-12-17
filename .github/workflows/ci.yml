@@ -1,11 +1,17 @@
 name: CI
 
-# Build and test every pull request, and main again after a merge.
+# Build and test every pull request, and main again after a merge. A change to Markdown
+# files only is skipped, because no test reads them. Before making this check required,
+# remove the skip, or a docs pull request would wait for it for ever.
 on:
   pull_request:
     branches: [main]
+    paths-ignore:
+      - '**.md'
   push:
     branches: [main]
+    paths-ignore:
+      - '**.md'
 
 # The job only needs to read the code.
 permissions:
