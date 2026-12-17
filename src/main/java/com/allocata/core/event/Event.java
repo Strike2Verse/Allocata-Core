@@ -10,6 +10,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 import com.allocata.core.state.StatusRules;
 
@@ -37,6 +38,11 @@ public class Event {
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, columnDefinition = "text")
 	private EventStatus status;
+
+	/** Optimistic locking: an update made from an old copy of the event is refused. */
+	@Version
+	@Column(nullable = false)
+	private int version;
 
 	@Column(nullable = false, updatable = false, columnDefinition = "timestamptz")
 	private Instant createdAt;
@@ -87,6 +93,10 @@ public class Event {
 
 	public EventStatus getStatus() {
 		return status;
+	}
+
+	public int getVersion() {
+		return version;
 	}
 
 	public Instant getCreatedAt() {
