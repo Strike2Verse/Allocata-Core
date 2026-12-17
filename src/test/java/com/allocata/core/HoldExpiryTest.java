@@ -1,0 +1,140 @@
+package com.allocata.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import com.allocata.core.event.Event;
+import com.allocata.core.event.EventRepository;
+import com.allocata.core.hold.ExpiredHold;
+import com.allocata.core.hold.HoldExpiryService;
+import com.allocata.core.hold.HoldStatus;
+import com.allocata.core.hold.SeatHold;
+import com.allocata.core.hold.SeatHoldRepository;
+import com.allocata.core.seat.Seat;
+import com.allocata.core.seat.SeatRepository;
+import com.allocata.core.seat.SeatStatus;
+import com.allocata.core.tenant.Tenant;
+import com.allocata.core.tenant.TenantRepository;
+import com.allocata.core.user.User;
+import com.allocata.core.user.UserRepository;
+import com.allocata.core.user.UserRole;
+
+/**
+ * Ending holds whose time has passed, on throwaway Postgres and Redis containers. The tests
+ * create holds that are already overdue, so they never wait. All data is fake.
+ */
+@SpringBootTest(properties = "allocata.jwt.secret=test-only-secret-with-at-least-32-characters")
+@Testcontainers
+class HoldExpiryTest {
+
+	// Same images as docker-compose.yml, so the test matches the real services.
+	@Container
+	static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine");
+
+	@Container
+	static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
+
+	/** Points the app and Flyway at the containers instead of the local stack. */
+	@DynamicPropertySource
+	static void serviceProperties(DynamicPropertyRegistry registry) {
+		registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+		registry.add("spring.datasource.username", POSTGRES::getUsername);
+		registry.add("spring.datasource.password", POSTGRES::getPassword);
+		registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
+		registry.add("spring.flyway.user", POSTGRES::getUsername);
+		registry.add("spring.flyway.password", POSTGRES::getPassword);
+		registry.add("spring.data.redis.host", REDIS::getHost);
+		registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
+	}
+
+	@Autowired
+	private HoldExpiryService expiry;
+
+	@Autowired
+	private TenantRepository tenants;
+
+	@Autowired
+	private UserRepository users;
+
+	@Autowired
+	private EventRepository events;
+
+	@Autowired
+	private SeatRepository seats;
+
+	@Autowired
+	private SeatHoldRepository holds;
+
+	@Test
+	void anOverdueHoldExpiresOnceAndFreesItsSeat() {
+		SeatHold hold = newHold(Instant.now().minus(1, ChronoUnit.MINUTES), HoldStatus.ACTIVE);
+		Seat seat = seats.findById(hold.getSeatId()).orElseThrow();
+
+		assertThat(expiry.expire(hold.getId()))
+				.contains(new ExpiredHold(hold.getTenantId(), seat.getEventId(), seat.getId(), hold.getUserId()));
+
+		assertThat(statusOf(hold)).isEqualTo(HoldStatus.EXPIRED);
+		assertThat(seatStatusOf(hold)).isEqualTo(SeatStatus.AVAILABLE);
+		assertThat(expiry.expire(hold.getId())).isEmpty();
+	}
+
+	@Test
+	void aHoldThatIsNotDueIsLeftAlone() {
+		SeatHold hold = newHold(Instant.now().plus(10, ChronoUnit.MINUTES), HoldStatus.ACTIVE);
+
+		assertThat(expiry.expire(hold.getId())).isEmpty();
+
+		assertThat(statusOf(hold)).isEqualTo(HoldStatus.ACTIVE);
+		assertThat(seatStatusOf(hold)).isEqualTo(SeatStatus.HELD);
+	}
+
+	@Test
+	void anEndedHoldAndAnUnknownHoldAreLeftAlone() {
+		SeatHold converted = newHold(Instant.now().minus(1, ChronoUnit.MINUTES), HoldStatus.CONVERTED);
+
+		assertThat(expiry.expire(converted.getId())).isEmpty();
+		assertThat(expiry.expire(UUID.randomUUID())).isEmpty();
+
+		assertThat(statusOf(converted)).isEqualTo(HoldStatus.CONVERTED);
+		assertThat(seatStatusOf(converted)).isEqualTo(SeatStatus.HELD);
+	}
+
+	// Helpers
+
+	/** A held seat of a new tenant with one hold on it. */
+	private SeatHold newHold(Instant expiresAt, HoldStatus status) {
+		Tenant tenant = tenants.save(new Tenant("Test Tenant", "tenant-" + UUID.randomUUID()));
+		User buyer = users.save(new User(tenant.getId(), "buyer@example.com", UserRole.BUYER));
+		Event event = new Event(tenant.getId(), "Test Show", "Test Hall", Instant.now().plus(30, ChronoUnit.DAYS));
+		event.putOnSale();
+		events.save(event);
+		Seat seat = new Seat(tenant.getId(), event.getId(), "A1", 5000);
+		seat.hold();
+		seats.save(seat);
+		SeatHold hold = new SeatHold(tenant.getId(), seat.getId(), buyer.getId(), expiresAt);
+		ReflectionTestUtils.setField(hold, "status", status);
+		return holds.save(hold);
+	}
+
+	private HoldStatus statusOf(SeatHold hold) {
+		return holds.findById(hold.getId()).orElseThrow().getStatus();
+	}
+
+	private SeatStatus seatStatusOf(SeatHold hold) {
+		return seats.findById(hold.getSeatId()).orElseThrow().getStatus();
+	}
+}

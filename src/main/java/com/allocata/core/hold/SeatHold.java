@@ -56,6 +56,14 @@ public class SeatHold {
 		this.createdAt = Instant.now();
 	}
 
+	/** Ends an active hold because its time ran out. The caller checks the status first. */
+	public void expire() {
+		if (status != HoldStatus.ACTIVE) {
+			throw new IllegalStateException("Only an ACTIVE hold can expire, this one is " + status);
+		}
+		this.status = HoldStatus.EXPIRED;
+	}
+
 	public UUID getId() {
 		return id;
 	}
