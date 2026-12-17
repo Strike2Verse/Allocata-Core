@@ -39,6 +39,9 @@ allocata:
     # No default for the secret: the app refuses to start without one.
     secret: ${JWT_SECRET}
     ttl: ${JWT_TTL_MINUTES:60}m
+  holds:
+    # How long the expiry sweep waits between two runs.
+    sweep-delay: 5s
 
 server:
   port: ${SERVER_PORT:8080}

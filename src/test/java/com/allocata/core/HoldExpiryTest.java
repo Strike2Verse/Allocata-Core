@@ -37,7 +37,9 @@ import com.allocata.core.user.UserRole;
  * Ending holds whose time has passed, on throwaway Postgres and Redis containers. The tests
  * create holds that are already overdue, so they never wait. All data is fake.
  */
-@SpringBootTest(properties = "allocata.jwt.secret=test-only-secret-with-at-least-32-characters")
+// The sweep is pushed far away, so it cannot expire a hold before the test does.
+@SpringBootTest(properties = { "allocata.jwt.secret=test-only-secret-with-at-least-32-characters",
+		"allocata.holds.sweep-delay=1h" })
 @Testcontainers
 class HoldExpiryTest {
 
