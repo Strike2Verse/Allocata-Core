@@ -15,7 +15,7 @@
 - Phase 13 complete
 - Phase 14 complete
 - Phase 15 complete
-- Next: Phase 16
+- Next: Phase 16, step 1 (expire one hold in the database)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -160,6 +160,14 @@ A request sent twice is done only once. The client sends an `Idempotency-Key` he
 - [x] Test that three identical requests create one hold and get the same answer (`HoldEndpointTest`, one after another and at the same moment)
 - [x] Update this file and the README with what was built and any decisions (Phase 15 built: a repeated hold request runs only once; 170 tests pass in total; decisions are listed under Decisions)
 
+## Phase 16: Hold expiry
+A hold that is not bought in time ends, and its seat can be taken again. A sweep job does this every few seconds. PostgreSQL is changed first, then Redis.
+- [ ] Expire one hold in the database: the hold becomes EXPIRED and its seat AVAILABLE, in one transaction; a hold already ended is left alone
+- [ ] The sweep job: find ACTIVE holds whose time has passed, expire each one, and give the seat back in Redis; one failure does not stop the rest
+- [ ] Test that an expired hold frees the seat and another buyer can take it, using holds whose time has already passed
+- [ ] Fix the startup gap: rebuild Redis before the app accepts requests
+- [ ] Update this file and the README with what was built and any decisions
+
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
 - Domain: event ticketing. Allocata is the allocation engine, ticketing is its use case.
@@ -296,3 +304,6 @@ A request sent twice is done only once. The client sends an `Idempotency-Key` he
   repeat can never charge twice. The hold endpoint can move to the same way then.
 - Basic CI was added early, before Phase 41: GitHub Actions runs all tests on pull requests to `main` and after a
   merge, and skips changes to Markdown files only.
+- Phase 16 scope: expiry only. Checkout (Phase 18) must check `expires_at` itself, because the sweep runs every few
+  seconds. Offering a freed seat to the waitlist and publishing an event come in later phases. If Redis fails after the
+  database save, the seat is free in the database but not offered until a restart.
