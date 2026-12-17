@@ -3,6 +3,7 @@ package com.allocata.core;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.reset;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -228,8 +229,9 @@ class HoldEndpointTest {
 		User buyer = newUser(tenant, UserRole.BUYER);
 		User otherBuyer = newUser(tenant, UserRole.BUYER);
 		load();
-		// Stands for a first request that has not finished.
-		redis.opsForValue().set(Idempotency.redisKey(tenant.getId(), buyer.getId(), "key-1"), "IN_PROGRESS");
+		// Stands for a first request that has not finished: it has no answer yet.
+		redis.opsForValue().set(Idempotency.redisKey(tenant.getId(), buyer.getId(), "key-1"),
+				"{\"request\":\"POST /events/" + event.getId() + "/holds seat=" + seat.getId() + "\"}");
 
 		hold(event, seat, buyer, "key-1")
 				.andExpect(status().isConflict())
@@ -241,20 +243,56 @@ class HoldEndpointTest {
 	}
 
 	@Test
-	void theMarkIsRemovedWhenTheRequestEnds() throws Exception {
+	void anErrorAnswerIsSavedAndReturnedAgain() throws Exception {
 		Tenant tenant = newTenant();
 		Event event = newEvent(tenant, true);
 		Seat seat = newSeat(event, "A1");
 		User buyer = newUser(tenant, UserRole.BUYER);
 		load();
-		String name = Idempotency.redisKey(tenant.getId(), buyer.getId(), "key-1");
+		redis.opsForSet().remove(FreeSeatKeys.forEvent(tenant.getId(), event.getId()), seat.getId().toString());
+		hold(event, seat, buyer, "key-1").andExpect(status().isUnprocessableContent());
 
+		// The seat is free again, but the same key still means the same action and answer.
+		load();
+		hold(event, seat, buyer, "key-1")
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.error.code").value("SEATS_SOLD_OUT"));
+		assertThat(statusOf(seat)).isEqualTo(SeatStatus.AVAILABLE);
+
+		// A new key is a new action.
+		hold(event, seat, buyer, "key-2").andExpect(status().isCreated());
+	}
+
+	@Test
+	void aKeyReusedForAnotherRequestIsRejected() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		Seat first = newSeat(event, "A1");
+		Seat second = newSeat(event, "A2");
+		User buyer = newUser(tenant, UserRole.BUYER);
+		load();
+		hold(event, first, buyer, "key-1").andExpect(status().isCreated());
+
+		hold(event, second, buyer, "key-1")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.error.message")
+						.value("Idempotency-Key was already used for a different request"));
+
+		assertThat(statusOf(second)).isEqualTo(SeatStatus.AVAILABLE);
+	}
+
+	@Test
+	void aServerErrorIsNotSavedSoARetryWorks() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		Seat seat = newSeat(event, "A1");
+		User buyer = newUser(tenant, UserRole.BUYER);
+		load();
+		doThrow(new DataAccessResourceFailureException("test failure")).when(holds).save(any(SeatHold.class));
+		hold(event, seat, buyer, "key-1").andExpect(status().isInternalServerError());
+
+		reset(holds);
 		hold(event, seat, buyer, "key-1").andExpect(status().isCreated());
-		assertThat(redis.hasKey(name)).isFalse();
-
-		// A request that fails removes its mark too.
-		hold(event, seat, buyer, "key-1").andExpect(status().isConflict());
-		assertThat(redis.hasKey(name)).isFalse();
 	}
 
 	@Test
