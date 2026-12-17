@@ -71,6 +71,14 @@ public class Seat {
 		this.status = SeatStatus.HELD;
 	}
 
+	/** Makes a held seat free again. A sold seat stays sold. */
+	public void free() {
+		if (status != SeatStatus.HELD) {
+			throw new IllegalStateException("Only a HELD seat can be freed, this one is " + status);
+		}
+		this.status = SeatStatus.AVAILABLE;
+	}
+
 	public UUID getId() {
 		return id;
 	}
