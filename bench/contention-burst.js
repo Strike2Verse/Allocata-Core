@@ -20,18 +20,29 @@ const PASSWORD = 'bench-password'; // the fake password of BenchSeedRunner
 const EVENT_NAME = 'Bench Burst Night';
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
-// A 201 (hold made) and a 422 (seat taken) are both correct answers here, so k6 must not count
-// them as failed requests. Anything else, for example a 500, is a failure.
-http.setResponseCallback(http.expectedStatuses(201, 422));
+// A 201 (hold made) and a 422 (seat taken) are both correct answers for a hold request, so k6 must
+// not count them as failed requests. Anything else, for example a 500, is a failure.
+const HOLD_ANSWERS = http.expectedStatuses(201, 422);
 
 // What happened to each request, counted by kind.
 const holdsCreated = new Counter('holds_created');
 const seatsSoldOut = new Counter('seats_sold_out');
 const unexpected = new Counter('unexpected_answers');
+const seatsHeld = new Counter('seats_held_after'); // counted once, after the burst, from the seat list
 
 export const options = {
   // The setup logs in 1000 buyers, which takes a while because passwords are checked slowly on purpose.
   setupTimeout: '300s',
+  // The pass rules. If one is broken, k6 prints it as failed and ends with a non-zero exit code.
+  thresholds: {
+    holds_created: ['count==5'], // exactly one winner per seat
+    seats_sold_out: ['count==995'], // everyone else is told the seat is taken
+    unexpected_answers: ['count==0'], // so no 500 and no other surprise
+    seats_held_after: ['count==5'], // the seat list agrees: 5 seats HELD
+    checks: ['rate==1'], // every body had the expected shape
+    'http_req_failed{name:hold}': ['rate<0.01'], // hold requests only; the logins are not part of the speed
+    'http_req_duration{name:hold}': ['p(95)<150'], // 95 in 100 hold requests finish in under 150 ms
+  },
   scenarios: {
     burst: {
       executor: 'shared-iterations', // 1000 requests shared by 100 virtual users, one per buyer
@@ -108,6 +119,7 @@ export default function (data) {
         'Idempotency-Key': `bench-${data.runId}-${i}`,
       },
       tags: { name: 'hold' },
+      responseCallback: HOLD_ANSWERS,
     },
   );
 
@@ -120,4 +132,13 @@ export default function (data) {
   } else {
     unexpected.add(1);
   }
+}
+
+// Runs once after the burst: asks the API for the seats and counts the ones that are HELD.
+export function teardown(data) {
+  const auth = { Authorization: `Bearer ${data.tokens[0]}` };
+  const seats = http
+    .get(`${BASE_URL}/events/${data.eventId}/seats`, { headers: auth, tags: { name: 'seats-after' } })
+    .json('data.items');
+  seatsHeld.add(seats.filter((s) => s.status === 'HELD').length);
 }
