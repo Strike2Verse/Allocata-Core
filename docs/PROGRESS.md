@@ -20,7 +20,7 @@
 - Phase 18 complete
 - Phase 19 complete
 - Phase 20 complete
-- Next: Phase 21 (not planned yet)
+- Next: Phase 21, step 1 (the outbox writer)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -206,6 +206,14 @@ Measure the real app, not only the tests: 1000 different buyers go for 5 seats a
 - [x] Step 5c, decide in Redis first: so far the pool of 20 gives p95 of about 500 ms (two runs), and the 150 ms rule is still failed. Every hold request, even the 995 that lose, reads the event and the seat from the database before Redis decides. Move the Redis claim to the start of `HoldService.hold`. Only a claimed seat goes on to the database transaction, which already checks the event and the seat again. This is safe because the Redis keys hold the tenant and event ids, so only real free seats of an on-sale event of that tenant can be claimed. The price is a change in what a refused hold says: a draft event, another tenant's event, an unknown seat and a closed event all answer `SEATS_SOLD_OUT` and no longer `NOT_FOUND`, with one plain message. Update the tests that expect the old answers, and add a test that another tenant's buyer cannot take a seat (`HoldEndpointTest`, `EventSaleTest`)
 - [x] Step 5d, measure it: run the same test again on a fresh stack with the new code, and write the run next to the earlier ones in `docs/benchmarks/` with the honest numbers. This is the last tuning try. If p95 is still above 150 ms, write down the best result and why the rule is not reached on this machine, and do not change the rule
 - [x] Update this file and the README with what was built and any decisions (Phase 20 built: the `bench` data, the k6 burst with its pass rules, and four real runs recorded in `docs/benchmarks/contention-burst.md`; every run was correct, and the best p95 is 377.87 ms against the 150 ms rule, which is not reached; 225 tests pass in total; decisions are listed under Decisions). The tag `v0.2.0` is proposed, not made
+
+## Phase 21: Writing events to the outbox
+Today a change is saved and nothing else knows about it. A crash between saving and telling someone (an email, the waitlist) would lose the news. The fix: write an event row into `outbox_events` in the same database transaction as the change, so both are saved or neither is. Phase 22 reads the rows and sends them; here we only write them. Events carry ids and times, no names, emails or other personal data.
+- [ ] The writer: a small service that saves one event (type, tenant, the id of the thing it is about, a JSON payload built from a map) and must run inside a transaction that is already open, so it cannot be used by accident outside one (`OutboxWriter`, `OutboxEventTypes`: `HOLD_CREATED`, `HOLD_EXPIRED`, `HOLD_RELEASED`, `ORDER_CREATED`, `ORDER_CANCELLED`). Test on a throwaway `postgres:16-alpine` container that the row is saved as PENDING with valid JSON, that calling it outside a transaction is refused, and that a rolled back transaction leaves no event (`OutboxWriterTest`)
+- [ ] A hold writes `HOLD_CREATED` (hold, seat, event, buyer and the time it ends) in the transaction that saves the hold. Test that one hold gives one event, that a refused or failed hold gives none, and that a repeated request with the same `Idempotency-Key` gives no second event
+- [ ] Ending a hold writes `HOLD_EXPIRED` or `HOLD_RELEASED`, and `ORDER_CANCELLED` when it cancels a PENDING order, in the same transaction as the change (`HoldEnding`, which expiry and release share). Test expiry and release, and that releasing twice writes one event
+- [ ] Checkout writes `ORDER_CREATED` in the transaction that saves the order, which needs a transaction now because the order was saved with one statement. Asking again for the same hold returns the same order and writes no second event. Test it, and test the whole flow (hold, checkout, release) leaves the expected events in order
+- [ ] Update this file and the README with what was built and any decisions
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
