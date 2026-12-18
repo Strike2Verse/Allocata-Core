@@ -19,7 +19,7 @@
 - Phase 17 complete
 - Phase 18 complete
 - Phase 19 complete
-- Next: Phase 20 (not planned yet)
+- Next: Phase 20, step 1 (the benchmark data)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -194,6 +194,14 @@ One client cannot flood the app: each IP address may make 100 requests per minut
 - [x] The filter: every request is counted by the caller's IP address before login is checked. A refused request gets the usual error format with `RATE_LIMITED` (429) and a `Retry-After` header. `/actuator/health` is not counted. `POST /auth/login` has its own lower limit of 10 per minute per IP, so passwords cannot be tried quickly, and the 11th attempt in a minute is refused. The other tests run with a very high limit, so they never hit it
 - [x] If Redis fails, requests go through and the failure is logged. The API description shows 429 on every endpoint
 - [x] Update this file and the README with what was built and any decisions (Phase 19 built: each IP address is limited to 100 requests a minute, and 10 login attempts a minute; 219 tests pass in total; decisions are listed under Decisions)
+
+## Phase 20: Speed test with k6
+Measure the real app, not only the tests: 1000 different buyers go for 5 seats at the same moment, and we record how it behaves. Only numbers we really measured are written down.
+- [ ] The benchmark data: a `bench` profile that fills an empty database with one organizer, 1 admin, 1000 fake buyers (`bench-buyer1@example.com` and so on, all with one fake password, hashed once so the start is fast) and one event on sale with 5 seats (`BenchSeedRunner`, like `DemoSeedRunner`). Test that it makes exactly this data
+- [ ] The k6 script `bench/contention-burst.js`: before the burst it logs in the 1000 buyers and reads the event and its 5 seats. Then 100 virtual users share 1000 requests (one per buyer, 15 seconds at most). Each buyer asks for one of the 5 seats and sends a new `Idempotency-Key`. A 201 and a 422 both count as expected answers. It checks the response body of each answer
+- [ ] The pass rules as k6 thresholds: exactly 5 answers are 201, exactly 995 are `SEATS_SOLD_OUT` (422), no 500, `http_req_failed` under 1%, and p95 under 150 ms. After the run, check the data too: 5 ACTIVE holds, 5 seats HELD, and no free seat left in Redis. The run needs the rate limits raised (`RATE_LIMIT_REQUESTS` and `RATE_LIMIT_LOGIN_REQUESTS`), because all requests come from 127.0.0.1
+- [ ] Run it for real on a fresh stack and write the results in `docs/benchmarks/` with the date, the machine, the settings and the honest numbers, also if a rule fails. k6 runs from its Docker image, so nothing is installed. A failed rule is looked at in a separate step, not hidden
+- [ ] Update this file and the README with what was built and any decisions. Then propose the tag `v0.2.0`
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
