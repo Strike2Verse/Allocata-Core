@@ -103,3 +103,45 @@ same as the first run: same laptop, empty database, rate limits raised, one run.
 - We have not yet found what is left of the slowness. The laptop still runs the app, four services and k6
   together, and each hold request still reads the event and the seat from the database before Redis
   decides. Those are guesses, not measurements.
+
+---
+
+# Repeat run: the new default pool of 20
+
+The pool default is now 20 in `application.yml` (`DB_POOL_SIZE`, step 5 of Phase 20), so this run used no
+environment override. It is the same test on the same laptop with an empty database and the rate limits
+raised. It is a repeat of run 2, to see how much a run varies.
+
+## Runs 2 and 3 side by side (both with a pool of 20)
+| | Run 2 | Run 3 (repeat) |
+|---|---|---|
+| Holds made (201) | 5 | 5 |
+| Seat taken (422) | 995 | 995 |
+| Other answers | 0 | 0 |
+| Seats HELD after the run | 5 | 5 |
+| Failed hold requests | 0.00% | 0.00% |
+| Hold p95 (rule: under 150 ms) | 501.04 ms, failed | 500.92 ms, failed |
+| Hold p90 | 335.49 ms | 411.80 ms |
+| Hold average | 208.33 ms | 237.98 ms |
+| Hold median | 174.02 ms | 196.19 ms |
+| Hold slowest | 751.31 ms | 974.01 ms |
+| Time for the 1000 hold requests | 2.3 s | 2.7 s |
+
+## Checked directly after run 3
+| Check | Result |
+|-------|--------|
+| `seat_holds` in PostgreSQL | 5 rows, all `ACTIVE` |
+| `seats` in PostgreSQL | 5 rows, all `HELD` |
+| `free_seats` key in Redis | none |
+| App log | no errors or exceptions |
+
+## What this means
+- The result held: the pool of 20 gives a p95 of about 500 ms (501.04 ms and 500.92 ms). Run 1 with a
+  pool of 5 gave 1.56 s.
+- The other numbers moved a little between the two runs: the average, median and slowest were somewhat
+  higher in run 3. Two runs are not many, so we only say that p95 matched closely and the rest varied by
+  tens of milliseconds.
+- The answers were correct in every run: exactly 5 holds and 995 refusals, with the database and Redis
+  agreeing.
+- **The p95 rule is still failed**, at about 500 ms against 150 ms. A pool of 20 is not enough on its own.
+- We have not found what is left of the slowness.
