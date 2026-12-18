@@ -1,6 +1,7 @@
 package com.allocata.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -28,10 +29,13 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import com.allocata.core.api.ApiException;
+import com.allocata.core.api.ErrorCode;
 import com.allocata.core.event.Event;
 import com.allocata.core.event.EventRepository;
 import com.allocata.core.hold.FreeSeatKeys;
 import com.allocata.core.hold.FreeSeats;
+import com.allocata.core.hold.HoldExpirySweeper;
 import com.allocata.core.hold.HoldKeys;
 import com.allocata.core.hold.HoldService;
 import com.allocata.core.hold.HoldStatus;
@@ -89,6 +93,9 @@ class CheckoutAndReleaseTest {
 
 	@Autowired
 	private FreeSeats freeSeats;
+
+	@Autowired
+	private HoldExpirySweeper sweeper;
 
 	@Autowired
 	private StringRedisTemplate redis;
@@ -250,6 +257,42 @@ class CheckoutAndReleaseTest {
 		release(admin, setup.hold.getId()).andExpect(status().isForbidden());
 		release(setup.buyer, UUID.randomUUID()).andExpect(status().isNotFound());
 		assertThat(holds.findById(setup.hold.getId()).orElseThrow().getStatus()).isEqualTo(HoldStatus.ACTIVE);
+	}
+
+	@Test
+	void theWholeFlowEndsWithAnotherBuyerTakingTheSeatOfAnUnpaidOrder() throws Exception {
+		// A buyer holds a seat and checks out, but never pays.
+		Setup setup = newSetup();
+		checkout(setup.buyer, setup.hold.getId(), "key-1").andExpect(status().isCreated());
+		User other = users.save(new User(setup.tenant.getId(), "other@example.com", UserRole.BUYER));
+		CurrentUser otherUser = new CurrentUser(other.getId(), setup.tenant.getId(), UserRole.BUYER);
+		UUID eventId = setup.seat.getEventId();
+
+		// While the hold lasts, the seat is taken.
+		assertThatThrownBy(() -> holdService.hold(otherUser, eventId, setup.seat.getId()))
+				.isInstanceOfSatisfying(ApiException.class,
+						e -> assertThat(e.code()).isEqualTo(ErrorCode.SEATS_SOLD_OUT));
+
+		// The time runs out and the sweep runs.
+		SeatHold hold = holds.findById(setup.hold.getId()).orElseThrow();
+		ReflectionTestUtils.setField(hold, "expiresAt", Instant.now().minus(1, ChronoUnit.MINUTES));
+		holds.save(hold);
+		sweeper.sweep();
+
+		// Everything is undone, in the database and in Redis.
+		assertThat(holds.findById(setup.hold.getId()).orElseThrow().getStatus()).isEqualTo(HoldStatus.EXPIRED);
+		assertThat(orders.findByHoldId(setup.hold.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.CANCELLED);
+		assertThat(seats.findById(setup.seat.getId()).orElseThrow().getStatus()).isEqualTo(SeatStatus.AVAILABLE);
+		assertThat(redis.opsForSet().members(FreeSeatKeys.forEvent(setup.tenant.getId(), eventId)))
+				.contains(setup.seat.getId().toString());
+		assertThat(redis.opsForSet().members(HoldKeys.forEvent(setup.tenant.getId(), eventId)))
+				.doesNotContain(setup.buyer.getId().toString());
+
+		// The expired buyer cannot check out any more, and the other buyer gets the seat.
+		checkout(setup.buyer, setup.hold.getId(), "key-2").andExpect(status().isGone());
+		SeatHold taken = holdService.hold(otherUser, eventId, setup.seat.getId());
+		assertThat(taken.getStatus()).isEqualTo(HoldStatus.ACTIVE);
+		checkout(other, taken.getId(), "key-3").andExpect(status().isCreated());
 	}
 
 	// Helpers
