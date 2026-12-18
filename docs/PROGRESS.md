@@ -17,7 +17,7 @@
 - Phase 15 complete
 - Phase 16 complete
 - Phase 17 complete
-- Next: Phase 18 (not planned yet)
+- Next: Phase 18, step 1 (checkout)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -177,6 +177,14 @@ Events, seats, holds and orders may change status only in allowed ways. An organ
 - [x] Admin endpoint to put an event on sale: its free seats are copied to Redis, and a seat added to an on-sale event goes to Redis too. An event with no seats is refused. If loading Redis fails, asking again loads it (`POST /admin/events/{id}/publish`; `FreeSeats` adds seats to Redis)
 - [x] Admin endpoint to close an event: its Redis sets are removed and no new hold is accepted. The event is checked again when a hold is saved, so a hold made while closing is refused (`POST /admin/events/{id}/close`; `EventSaleTest` covers both endpoints)
 - [x] Update this file and the README with what was built and any decisions (Phase 17 built: events go from DRAFT to ON_SALE to CLOSED through the API and every status change follows one list of rules; 195 tests pass in total; decisions are listed under Decisions)
+
+## Phase 18: Checkout and release
+A buyer turns a hold into an order, or gives the hold back. Paying comes later (Phase 31), so an order stays PENDING and its seat stays held until then. The library plan's return and overdue steps become release, because a ticket is not lent out.
+- [ ] Checkout: `POST /orders` with the hold id turns the buyer's ACTIVE hold into a PENDING order at the seat price, in one transaction. It needs an `Idempotency-Key`, and asking again for the same hold returns the same order. A hold that is not found or not yours is NOT_FOUND, an ended or overdue hold is HOLD_EXPIRED (410), and an event that is not on sale is refused
+- [ ] An expired hold also cancels its PENDING order, in the same transaction: the order becomes CANCELLED and the seat is freed as before
+- [ ] Release: `POST /holds/{id}/release` ends the buyer's ACTIVE hold (RELEASED), cancels its PENDING order, frees the seat and gives it back in Redis, the same way expiry does
+- [ ] Test the whole flow with real PostgreSQL and Redis: hold, checkout, release, an expired hold with an order, and that another buyer can then take the seat
+- [ ] Update this file and the README with what was built and any decisions
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
