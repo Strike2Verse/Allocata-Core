@@ -59,9 +59,6 @@ class RateLimiterTest {
 	@Autowired
 	private RateLimiter limiter;
 
-	@Autowired
-	private RateLimitProperties properties;
-
 	@Test
 	void theFirstHundredPassAndTheHundredAndFirstIsRefused() {
 		String key = newKey();
@@ -133,9 +130,12 @@ class RateLimiterTest {
 
 	@Test
 	void theSettingsStartWithTheAgreedLimits() {
-		assertThat(properties.getRequests()).isEqualTo(100);
-		assertThat(properties.getLoginRequests()).isEqualTo(10);
-		assertThat(properties.getWindow()).isEqualTo(MINUTE);
+		// The tests run with a high limit, so the defaults are read from a new object.
+		RateLimitProperties defaults = new RateLimitProperties();
+
+		assertThat(defaults.getRequests()).isEqualTo(100);
+		assertThat(defaults.getLoginRequests()).isEqualTo(10);
+		assertThat(defaults.getWindow()).isEqualTo(MINUTE);
 	}
 
 	// Helpers
