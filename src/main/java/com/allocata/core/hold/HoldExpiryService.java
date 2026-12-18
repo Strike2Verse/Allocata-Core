@@ -7,25 +7,16 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.allocata.core.order.Order;
-import com.allocata.core.order.OrderRepository;
-import com.allocata.core.order.OrderStatus;
-import com.allocata.core.seat.Seat;
-import com.allocata.core.seat.SeatRepository;
-import com.allocata.core.seat.SeatStatus;
-
 /** Ends holds whose time has run out. Only the database is changed here, not Redis. */
 @Service
 public class HoldExpiryService {
 
 	private final SeatHoldRepository holds;
-	private final SeatRepository seats;
-	private final OrderRepository orders;
+	private final HoldEnding ending;
 
-	public HoldExpiryService(SeatHoldRepository holds, SeatRepository seats, OrderRepository orders) {
+	public HoldExpiryService(SeatHoldRepository holds, HoldEnding ending) {
 		this.holds = holds;
-		this.seats = seats;
-		this.orders = orders;
+		this.ending = ending;
 	}
 
 	/**
@@ -36,18 +27,13 @@ public class HoldExpiryService {
 	 *         not due yet
 	 */
 	@Transactional
-	public Optional<ExpiredHold> expire(UUID holdId) {
+	public Optional<EndedHold> expire(UUID holdId) {
 		SeatHold hold = holds.findById(holdId).orElse(null);
 		if (hold == null || hold.getStatus() != HoldStatus.ACTIVE || hold.getExpiresAt().isAfter(Instant.now())) {
 			return Optional.empty();
 		}
 
-		Seat seat = seats.findById(hold.getSeatId()).orElseThrow();
 		hold.expire();
-		orders.findByHoldId(holdId).filter(order -> order.getStatus() == OrderStatus.PENDING).ifPresent(Order::cancel);
-		if (seat.getStatus() == SeatStatus.HELD) {
-			seat.free();
-		}
-		return Optional.of(new ExpiredHold(hold.getTenantId(), seat.getEventId(), seat.getId(), hold.getUserId()));
+		return Optional.of(ending.finish(hold));
 	}
 }

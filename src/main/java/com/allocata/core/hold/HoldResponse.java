@@ -9,9 +9,10 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 public record HoldResponse(
 		UUID id,
 		@JsonProperty("seat_id") UUID seatId,
-		@JsonProperty("expires_at") Instant expiresAt) {
+		@JsonProperty("expires_at") Instant expiresAt,
+		HoldStatus status) {
 
 	static HoldResponse from(SeatHold hold) {
-		return new HoldResponse(hold.getId(), hold.getSeatId(), hold.getExpiresAt());
+		return new HoldResponse(hold.getId(), hold.getSeatId(), hold.getExpiresAt(), hold.getStatus());
 	}
 }

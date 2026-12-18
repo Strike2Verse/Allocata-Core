@@ -28,10 +28,13 @@ public class HoldController {
 
 	private final HoldService holdService;
 
+	private final HoldReleaseService releaseService;
+
 	private final Idempotency idempotency;
 
-	public HoldController(HoldService holdService, Idempotency idempotency) {
+	public HoldController(HoldService holdService, HoldReleaseService releaseService, Idempotency idempotency) {
 		this.holdService = holdService;
+		this.releaseService = releaseService;
 		this.idempotency = idempotency;
 	}
 
@@ -48,5 +51,13 @@ public class HoldController {
 		HoldResponse hold = idempotency.once(user, idempotencyKey, asked, HoldResponse.class,
 				() -> HoldResponse.from(holdService.hold(user, eventId, request.seatId())));
 		return ApiResponse.ok(hold, RequestIds.traceId(http));
+	}
+
+	@Operation(summary = "Release a hold",
+			description = "Buyers only. The hold ends, its PENDING order is cancelled and the seat is free again. "
+					+ "Releasing a hold that is already released changes nothing; an expired hold is HOLD_EXPIRED (410).")
+	@PostMapping("/holds/{id}/release")
+	public ApiResponse<HoldResponse> release(CurrentUser user, @PathVariable UUID id, HttpServletRequest http) {
+		return ApiResponse.ok(HoldResponse.from(releaseService.release(user, id)), RequestIds.traceId(http));
 	}
 }

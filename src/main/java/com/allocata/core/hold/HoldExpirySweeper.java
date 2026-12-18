@@ -27,7 +27,7 @@ public class HoldExpirySweeper {
 	private final SeatClaimer claimer;
 
 	/** Releases that failed. Only the sweep uses it, and runs never overlap. */
-	private final List<ExpiredHold> toRetry = new ArrayList<>();
+	private final List<EndedHold> toRetry = new ArrayList<>();
 
 	public HoldExpirySweeper(SeatHoldRepository holds, HoldExpiryService expiry, SeatClaimer claimer) {
 		this.holds = holds;
@@ -47,9 +47,9 @@ public class HoldExpirySweeper {
 	}
 
 	private void retryFailedReleases() {
-		List<ExpiredHold> failed = List.copyOf(toRetry);
+		List<EndedHold> failed = List.copyOf(toRetry);
 		toRetry.clear();
-		for (ExpiredHold expired : failed) {
+		for (EndedHold expired : failed) {
 			release(expired, true);
 		}
 	}
@@ -69,7 +69,7 @@ public class HoldExpirySweeper {
 	 * has a new hold on this event: they could only get one if the first release did reach Redis,
 	 * and releasing again would let them hold two seats.
 	 */
-	private void release(ExpiredHold expired, boolean retry) {
+	private void release(EndedHold expired, boolean retry) {
 		try {
 			if (retry && holds.findUserIdsByEvent(expired.tenantId(), expired.eventId(), HoldStatus.ACTIVE)
 					.contains(expired.buyerId())) {
