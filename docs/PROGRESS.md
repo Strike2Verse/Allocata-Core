@@ -18,7 +18,8 @@
 - Phase 16 complete
 - Phase 17 complete
 - Phase 18 complete
-- Next: Phase 19, step 1 (the counter)
+- Phase 19 complete
+- Next: Phase 20 (not planned yet)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -189,10 +190,10 @@ A buyer turns a hold into an order, or gives the hold back. Paying comes later (
 
 ## Phase 19: Rate limiter
 One client cannot flood the app: each IP address may make 100 requests per minute, and the next one is refused with `RATE_LIMITED` (429). Redis keeps the count.
-- [ ] The counter: a Lua script keeps the times of the last requests of one key in Redis, counts those inside the window and refuses when the limit is reached, in one atomic step (`RateLimiter`, limit and window set in `application.yml`). Test that 100 requests pass and the 101st is refused, that the window slides, and that keys do not affect each other
-- [ ] The filter: every request is counted by the caller's IP address before login is checked. A refused request gets the usual error format with `RATE_LIMITED` (429) and a `Retry-After` header. `/actuator/health` is not counted. `POST /auth/login` has its own lower limit of 10 per minute per IP, so passwords cannot be tried quickly, and the 11th attempt in a minute is refused. The other tests run with a very high limit, so they never hit it
-- [ ] If Redis fails, requests go through and the failure is logged. The API description shows 429 on every endpoint
-- [ ] Update this file and the README with what was built and any decisions
+- [x] The counter: a Lua script keeps the times of the last requests of one key in Redis, counts those inside the window and refuses when the limit is reached, in one atomic step (`RateLimiter`, limit and window set in `application.yml`). Test that 100 requests pass and the 101st is refused, that the window slides, and that keys do not affect each other
+- [x] The filter: every request is counted by the caller's IP address before login is checked. A refused request gets the usual error format with `RATE_LIMITED` (429) and a `Retry-After` header. `/actuator/health` is not counted. `POST /auth/login` has its own lower limit of 10 per minute per IP, so passwords cannot be tried quickly, and the 11th attempt in a minute is refused. The other tests run with a very high limit, so they never hit it
+- [x] If Redis fails, requests go through and the failure is logged. The API description shows 429 on every endpoint
+- [x] Update this file and the README with what was built and any decisions (Phase 19 built: each IP address is limited to 100 requests a minute, and 10 login attempts a minute; 219 tests pass in total; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -364,3 +365,16 @@ One client cannot flood the app: each IP address may make 100 requests per minut
   again gives `HOLD_EXPIRED`.
 - A closed event gives `INVALID_STATE_TRANSITION` at checkout, but `SEATS_SOLD_OUT` when holding. `HoldResponse` now
   shows the hold `status`.
+- Phase 19 counts requests per IP address, taken from the connection (`getRemoteAddr`), never from the
+  `X-Forwarded-For` header, because a caller can write that header and dodge the limit. Behind a proxy or load balancer
+  every caller would share the proxy's address; making the app read the real address is a deployment-time change.
+- The limits are 100 requests a minute for everything and 10 a minute for `POST /auth/login`, with a 60-second sliding
+  window. They are set by `RATE_LIMIT_REQUESTS`, `RATE_LIMIT_LOGIN_REQUESTS` and `RATE_LIMIT_WINDOW_SECONDS`. A login
+  attempt is counted twice, once in the general count and once in the login count, so it also uses one of the 100.
+- A refused request gets `RATE_LIMITED` (429) and a `Retry-After` header in seconds. `/actuator/health` is not counted.
+- The limiter fails open: if Redis is down, requests go through and one warning is logged every 30 seconds. The cost is
+  that nothing is limited while Redis is down; the benefit is that a Redis fault does not stop the whole API.
+- The filter is registered in `RateLimitConfig`, not as a `@Component`, so the older web-only tests, which do not load
+  Redis, still start. The test settings raise the limits to 1000000, and the rate limit tests set their own.
+- The speed tests (Phase 20) send all requests from 127.0.0.1, so they must raise `RATE_LIMIT_REQUESTS` or they will
+  be refused.

@@ -137,8 +137,17 @@ Every response has the same shape. A failure carries one of these codes:
 | `REQUEST_IN_PROGRESS` | 409 | The same request is still being processed |
 | `HOLD_EXPIRED` | 410 | The hold has ended or its time has run out |
 | `SEATS_SOLD_OUT` | 422 | The seat you asked for is already taken, or the event is not on sale |
-| `RATE_LIMITED` | 429 | Reserved for rate limiting |
+| `RATE_LIMITED` | 429 | Too many requests from your IP address; wait the seconds in the `Retry-After` header |
 | `INTERNAL_ERROR` | 500 | A fault in the app; quote the `trace_id` when reporting it |
+
+### Rate limits
+Each IP address may make 100 requests a minute, and 10 login attempts a minute.
+The next request is refused with `RATE_LIMITED` (429) and a `Retry-After`
+header. `/actuator/health` is not counted. If Redis is down, requests are let
+through. Change the limits with `RATE_LIMIT_REQUESTS`, `RATE_LIMIT_LOGIN_REQUESTS`
+and `RATE_LIMIT_WINDOW_SECONDS` in `.env`. The app counts the address it is
+connected to, so behind a proxy every caller would look the same until the app
+is set up to read the real address.
 
 ### 4. Stop and clean up
 ```sh
@@ -152,7 +161,7 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 18 (checkout and release) is complete. Built and
+**Current phase:** Phase 19 (rate limiter) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database
@@ -171,6 +180,7 @@ tested so far:
 - hold expiry: a hold not bought within 10 minutes ends, and another buyer can take the seat
 - one list of allowed status changes, and admin endpoints to put an event on sale and to close it
 - checkout (`POST /orders`) turns a hold into a pending order, and `POST /holds/{id}/release` gives a hold back; an expired hold cancels its order
+- a rate limit per IP address (100 requests a minute, 10 login attempts a minute), counted in Redis, that lets requests through if Redis fails
 - GitHub Actions running the tests on pull requests, and on `main` when `pom.xml` changes
 
 Payments and event delivery are not built yet.
