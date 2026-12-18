@@ -190,7 +190,7 @@ A buyer turns a hold into an order, or gives the hold back. Paying comes later (
 ## Phase 19: Rate limiter
 One client cannot flood the app: each IP address may make 100 requests per minute, and the next one is refused with `RATE_LIMITED` (429). Redis keeps the count.
 - [ ] The counter: a Lua script keeps the times of the last requests of one key in Redis, counts those inside the window and refuses when the limit is reached, in one atomic step (`RateLimiter`, limit and window set in `application.yml`). Test that 100 requests pass and the 101st is refused, that the window slides, and that keys do not affect each other
-- [ ] The filter: every request is counted by the caller's IP address before login is checked. A refused request gets the usual error format with `RATE_LIMITED` (429) and a `Retry-After` header. `/actuator/health` is not counted. The other tests run with a very high limit, so they never hit it
+- [ ] The filter: every request is counted by the caller's IP address before login is checked. A refused request gets the usual error format with `RATE_LIMITED` (429) and a `Retry-After` header. `/actuator/health` is not counted. `POST /auth/login` has its own lower limit of 10 per minute per IP, so passwords cannot be tried quickly, and the 11th attempt in a minute is refused. The other tests run with a very high limit, so they never hit it
 - [ ] If Redis fails, requests go through and the failure is logged. The API description shows 429 on every endpoint
 - [ ] Update this file and the README with what was built and any decisions
 
