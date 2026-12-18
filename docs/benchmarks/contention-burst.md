@@ -59,3 +59,47 @@ The burst took 7.6 s for 1000 hold requests (about 12.6 per second). The setup, 
 - We have **not** found out why it is slow. The machine ran the app, four services and k6 together on
   4 cores, so the times are probably worse than on a real server, but that is a guess and not
   something we measured. The cause is looked at in a separate step.
+
+---
+
+# Experiment 1: database pool 5 to 20
+
+The same test was run again with one change: the app's database pool was raised from 5 to 20
+connections (`SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=20`, no code change). Everything else is the
+same as the first run: same laptop, empty database, rate limits raised, one run.
+
+## The two runs side by side
+| | Run 1: pool 5 | Run 2: pool 20 |
+|---|---|---|
+| Date | 2026-12-18 | 2026-12-18 |
+| Holds made (201) | 5 | 5 |
+| Seat taken (422) | 995 | 995 |
+| Other answers | 0 | 0 |
+| Seats HELD after the run | 5 | 5 |
+| Failed hold requests | 0.00% | 0.00% |
+| Hold p95 (rule: under 150 ms) | **1.56 s, failed** | **501.04 ms, failed** |
+| Hold p90 | 1.25 s | 335.49 ms |
+| Hold average | 707.13 ms | 208.33 ms |
+| Hold median | 592.75 ms | 174.02 ms |
+| Hold slowest | 3.26 s | 751.31 ms |
+| Time for the 1000 hold requests | 7.6 s | 2.3 s |
+
+## Checked directly after run 2
+| Check | Result |
+|-------|--------|
+| `seat_holds` in PostgreSQL | 5 rows, all `ACTIVE` |
+| `seats` in PostgreSQL | 5 rows, all `HELD` |
+| `free_seats` key in Redis | none |
+| App log | no errors or exceptions |
+
+## What this means
+- Raising the pool made the requests much faster: p95 went from 1.56 s to 501 ms, about three times
+  faster, and the average from 707 ms to 208 ms. So the small pool was a large part of the slowness.
+- The answers stayed correct: still exactly 5 holds and 995 refusals.
+- **The p95 rule is still failed.** 501 ms is more than three times the 150 ms target.
+- Each number is one run. We have not repeated either run, so we do not know how much a run varies
+  from one try to the next. The pool setting itself was passed in as an environment variable, and
+  the app log does not print it, so the size of the change is shown only by the faster times.
+- We have not yet found what is left of the slowness. The laptop still runs the app, four services and k6
+  together, and each hold request still reads the event and the seat from the database before Redis
+  decides. Those are guesses, not measurements.
