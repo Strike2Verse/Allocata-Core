@@ -149,6 +149,14 @@ and `RATE_LIMIT_WINDOW_SECONDS` in `.env`. The app counts the address it is
 connected to, so behind a proxy every caller would look the same until the app
 is set up to read the real address.
 
+### Speed test
+`bench/contention-burst.js` sends 1000 hold requests from 1000 fake buyers for 5 seats at the same
+moment, with k6 from its Docker image. It needs an empty database, the app started with the `bench`
+profile and the rate limits raised. The steps are in [bench/README.md](bench/README.md), and the
+measured results, including the target that was missed, are in
+[docs/benchmarks/contention-burst.md](docs/benchmarks/contention-burst.md). The app may use 20
+database connections at the same time; change it with `DB_POOL_SIZE` in `.env`.
+
 ### 4. Stop and clean up
 ```sh
 docker compose stop      # pause, keep containers and data
@@ -161,7 +169,7 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 19 (rate limiter) is complete. Built and
+**Current phase:** Phase 20 (speed test) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database
@@ -181,6 +189,7 @@ tested so far:
 - one list of allowed status changes, and admin endpoints to put an event on sale and to close it
 - checkout (`POST /orders`) turns a hold into a pending order, and `POST /holds/{id}/release` gives a hold back; an expired hold cancels its order
 - a rate limit per IP address (100 requests a minute, 10 login attempts a minute), counted in Redis, that lets requests through if Redis fails
+- a k6 speed test: 1000 buyers go for 5 seats at once, and exactly 5 get one in every run. The speed target (hold p95 under 150 ms) is not reached on a 2-core laptop; the best run is 378 ms, and all runs are in [docs/benchmarks](docs/benchmarks/contention-burst.md)
 - GitHub Actions running the tests on pull requests, and on `main` when `pom.xml` changes
 
 Payments and event delivery are not built yet.
