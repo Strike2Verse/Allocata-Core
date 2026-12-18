@@ -13,8 +13,6 @@ import com.allocata.core.api.ApiException;
 import com.allocata.core.api.ErrorCode;
 import com.allocata.core.event.Event;
 import com.allocata.core.event.EventRepository;
-import com.allocata.core.event.EventResponse;
-import com.allocata.core.event.EventService;
 import com.allocata.core.event.EventStatus;
 import com.allocata.core.seat.Seat;
 import com.allocata.core.seat.SeatRepository;
@@ -24,22 +22,26 @@ import com.allocata.core.security.CurrentUser;
 /**
  * Holds a seat for a buyer. Redis decides who gets the seat, then PostgreSQL saves the hold as
  * the durable record. If saving fails, the claim in Redis is undone.
+ *
+ * <p>Redis is asked first, so a request that loses costs no database read. This is safe because
+ * the Redis keys hold the tenant id and the event id, and only the free seats of an event on sale
+ * are in them: a claim can only succeed for a real seat of that tenant, and the transaction checks
+ * the event and the seat again. A refused request is always {@code SEATS_SOLD_OUT}, because Redis
+ * cannot tell a taken seat from an event or seat that does not exist.
  */
 @Service
 public class HoldService {
 
 	private static final Duration HOLD_TIME = Duration.ofMinutes(10);
 
-	private final EventService events;
 	private final EventRepository eventRepository;
 	private final SeatRepository seats;
 	private final SeatHoldRepository holds;
 	private final SeatClaimer claimer;
 	private final TransactionTemplate transaction;
 
-	public HoldService(EventService events, EventRepository eventRepository, SeatRepository seats, SeatHoldRepository holds, SeatClaimer claimer,
+	public HoldService(EventRepository eventRepository, SeatRepository seats, SeatHoldRepository holds, SeatClaimer claimer,
 			PlatformTransactionManager transactionManager) {
-		this.events = events;
 		this.eventRepository = eventRepository;
 		this.seats = seats;
 		this.holds = holds;
@@ -55,15 +57,6 @@ public class HoldService {
 		UUID tenantId = user.tenantId();
 		UUID buyerId = user.userId();
 
-		// NOT_FOUND for a draft or another tenant's event, or a seat that is not part of it.
-		EventResponse event = events.get(user, eventId);
-		if (event.status() != EventStatus.ON_SALE) {
-			throw notOnSale();
-		}
-		if (seats.findByIdAndTenantIdAndEventId(seatId, tenantId, eventId).isEmpty()) {
-			throw new ApiException(ErrorCode.NOT_FOUND, "Seat not found");
-		}
-
 		switch (claimer.claim(tenantId, eventId, seatId, buyerId)) {
 			case SEAT_NOT_FREE -> throw seatTaken();
 			case ALREADY_HOLDING -> throw new ApiException(ErrorCode.HOLD_ALREADY_EXISTS);
@@ -76,7 +69,7 @@ public class HoldService {
 			return transaction.execute(status -> save(tenantId, eventId, seatId, buyerId));
 		}
 		catch (EventNotOnSaleException e) {
-			// The event was closed after the first check. Nothing is offered any more, so only the buyer is removed.
+			// The event was closed after the claim. Nothing is offered any more, so only the buyer is removed.
 			claimer.forgetHolder(tenantId, eventId, buyerId);
 			throw notOnSale();
 		}
@@ -106,7 +99,7 @@ public class HoldService {
 	}
 
 	private static ApiException seatTaken() {
-		return new ApiException(ErrorCode.SEATS_SOLD_OUT, "This seat is already taken");
+		return new ApiException(ErrorCode.SEATS_SOLD_OUT, "This seat is not available");
 	}
 
 	private static ApiException notOnSale() {

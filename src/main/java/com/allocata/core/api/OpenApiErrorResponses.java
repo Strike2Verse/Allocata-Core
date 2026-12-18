@@ -56,7 +56,7 @@ class OpenApiErrorResponses {
 		if (path.endsWith("/holds")) {
 			add(operation, ErrorCode.FORBIDDEN, ErrorCode.FORBIDDEN.defaultMessage());
 			add(operation, ErrorCode.HOLD_ALREADY_EXISTS, ErrorCode.HOLD_ALREADY_EXISTS.defaultMessage());
-			add(operation, ErrorCode.SEATS_SOLD_OUT, "This seat is already taken");
+			add(operation, ErrorCode.SEATS_SOLD_OUT, "This seat is not available");
 		}
 		if (path.equals("/orders")) {
 			add(operation, ErrorCode.FORBIDDEN, ErrorCode.FORBIDDEN.defaultMessage());
