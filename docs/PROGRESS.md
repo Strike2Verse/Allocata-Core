@@ -19,7 +19,7 @@
 - Phase 17 complete
 - Phase 18 complete
 - Phase 19 complete
-- Next: Phase 20, step 5 (find out why the hold requests are slow)
+- Next: Phase 20, step 5c (decide a hold in Redis before reading the database)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -202,6 +202,8 @@ Measure the real app, not only the tests: 1000 different buyers go for 5 seats a
 - [ ] The pass rules as k6 thresholds: exactly 5 answers are 201, exactly 995 are `SEATS_SOLD_OUT` (422), no 500, `http_req_failed` under 1%, and p95 under 150 ms. After the run, check the data too: 5 ACTIVE holds, 5 seats HELD, and no free seat left in Redis. The run needs the rate limits raised (`RATE_LIMIT_REQUESTS` and `RATE_LIMIT_LOGIN_REQUESTS`), because all requests come from 127.0.0.1
 - [ ] Run it for real on a fresh stack and write the results in `docs/benchmarks/` with the date, the machine, the settings and the honest numbers, also if a rule fails. k6 runs from its Docker image, so nothing is installed. A failed rule is looked at in a separate step, not hidden
 - [ ] Find out why the hold requests are slow. The first run was correct (5 holds, 995 `SEATS_SOLD_OUT`) but p95 was 1.56 s against the 150 ms rule. Change one setting at a time and run the same test again on a fresh stack, starting with the database pool, which is 5 connections (`maximum-pool-size` in `application.yml`). Keep the first result as the "before" and write each new run next to it in `docs/benchmarks/`, with the one change made and the honest numbers. A change that helps becomes its own commit with its reason. If the rule is still missed after a few tries, write down the best result and why it is not reached, and do not change the rule
+- [ ] Step 5c, decide in Redis first: so far the pool of 20 gives p95 of about 500 ms (two runs), and the 150 ms rule is still failed. Every hold request, even the 995 that lose, reads the event and the seat from the database before Redis decides. Move the Redis claim to the start of `HoldService.hold`. Only a claimed seat goes on to the database transaction, which already checks the event and the seat again. This is safe because the Redis keys hold the tenant and event ids, so only real free seats of an on-sale event of that tenant can be claimed. The price is a change in what a refused hold says: a draft event, another tenant's event, an unknown seat and a closed event all answer `SEATS_SOLD_OUT` and no longer `NOT_FOUND`, with one plain message. Update the tests that expect the old answers, and add a test that another tenant's buyer cannot take a seat (`HoldEndpointTest`, `EventSaleTest`)
+- [ ] Step 5d, measure it: run the same test again on a fresh stack with the new code, and write the run next to the earlier ones in `docs/benchmarks/` with the honest numbers. This is the last tuning try. If p95 is still above 150 ms, write down the best result and why the rule is not reached on this machine, and do not change the rule
 - [ ] Update this file and the README with what was built and any decisions. Then propose the tag `v0.2.0`
 
 ## Decisions
