@@ -19,7 +19,8 @@
 - Phase 17 complete
 - Phase 18 complete
 - Phase 19 complete
-- Next: Phase 20, step 5c (decide a hold in Redis before reading the database)
+- Phase 20 complete
+- Next: Phase 21 (not planned yet)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -197,14 +198,14 @@ One client cannot flood the app: each IP address may make 100 requests per minut
 
 ## Phase 20: Speed test with k6
 Measure the real app, not only the tests: 1000 different buyers go for 5 seats at the same moment, and we record how it behaves. Only numbers we really measured are written down.
-- [ ] The benchmark data: a `bench` profile that fills an empty database with one organizer, 1 admin, 1000 fake buyers (`bench-buyer1@example.com` and so on, all with one fake password, hashed once so the start is fast) and one event on sale with 5 seats (`BenchSeedRunner`, like `DemoSeedRunner`). Test that it makes exactly this data
-- [ ] The k6 script `bench/contention-burst.js`: before the burst it logs in the 1000 buyers and reads the event and its 5 seats. Then 100 virtual users share 1000 requests (one per buyer, 15 seconds at most). Each buyer asks for one of the 5 seats and sends a new `Idempotency-Key`. A 201 and a 422 both count as expected answers. It checks the response body of each answer
-- [ ] The pass rules as k6 thresholds: exactly 5 answers are 201, exactly 995 are `SEATS_SOLD_OUT` (422), no 500, `http_req_failed` under 1%, and p95 under 150 ms. After the run, check the data too: 5 ACTIVE holds, 5 seats HELD, and no free seat left in Redis. The run needs the rate limits raised (`RATE_LIMIT_REQUESTS` and `RATE_LIMIT_LOGIN_REQUESTS`), because all requests come from 127.0.0.1
-- [ ] Run it for real on a fresh stack and write the results in `docs/benchmarks/` with the date, the machine, the settings and the honest numbers, also if a rule fails. k6 runs from its Docker image, so nothing is installed. A failed rule is looked at in a separate step, not hidden
-- [ ] Find out why the hold requests are slow. The first run was correct (5 holds, 995 `SEATS_SOLD_OUT`) but p95 was 1.56 s against the 150 ms rule. Change one setting at a time and run the same test again on a fresh stack, starting with the database pool, which is 5 connections (`maximum-pool-size` in `application.yml`). Keep the first result as the "before" and write each new run next to it in `docs/benchmarks/`, with the one change made and the honest numbers. A change that helps becomes its own commit with its reason. If the rule is still missed after a few tries, write down the best result and why it is not reached, and do not change the rule
-- [ ] Step 5c, decide in Redis first: so far the pool of 20 gives p95 of about 500 ms (two runs), and the 150 ms rule is still failed. Every hold request, even the 995 that lose, reads the event and the seat from the database before Redis decides. Move the Redis claim to the start of `HoldService.hold`. Only a claimed seat goes on to the database transaction, which already checks the event and the seat again. This is safe because the Redis keys hold the tenant and event ids, so only real free seats of an on-sale event of that tenant can be claimed. The price is a change in what a refused hold says: a draft event, another tenant's event, an unknown seat and a closed event all answer `SEATS_SOLD_OUT` and no longer `NOT_FOUND`, with one plain message. Update the tests that expect the old answers, and add a test that another tenant's buyer cannot take a seat (`HoldEndpointTest`, `EventSaleTest`)
-- [ ] Step 5d, measure it: run the same test again on a fresh stack with the new code, and write the run next to the earlier ones in `docs/benchmarks/` with the honest numbers. This is the last tuning try. If p95 is still above 150 ms, write down the best result and why the rule is not reached on this machine, and do not change the rule
-- [ ] Update this file and the README with what was built and any decisions. Then propose the tag `v0.2.0`
+- [x] The benchmark data: a `bench` profile that fills an empty database with one organizer, 1 admin, 1000 fake buyers (`bench-buyer1@example.com` and so on, all with one fake password, hashed once so the start is fast) and one event on sale with 5 seats (`BenchSeedRunner`, like `DemoSeedRunner`). Test that it makes exactly this data
+- [x] The k6 script `bench/contention-burst.js`: before the burst it logs in the 1000 buyers and reads the event and its 5 seats. Then 100 virtual users share 1000 requests (one per buyer, 15 seconds at most). Each buyer asks for one of the 5 seats and sends a new `Idempotency-Key`. A 201 and a 422 both count as expected answers. It checks the response body of each answer
+- [x] The pass rules as k6 thresholds: exactly 5 answers are 201, exactly 995 are `SEATS_SOLD_OUT` (422), no 500, `http_req_failed` under 1%, and p95 under 150 ms. After the run, check the data too: 5 ACTIVE holds, 5 seats HELD, and no free seat left in Redis. The run needs the rate limits raised (`RATE_LIMIT_REQUESTS` and `RATE_LIMIT_LOGIN_REQUESTS`), because all requests come from 127.0.0.1
+- [x] Run it for real on a fresh stack and write the results in `docs/benchmarks/` with the date, the machine, the settings and the honest numbers, also if a rule fails. k6 runs from its Docker image, so nothing is installed. A failed rule is looked at in a separate step, not hidden
+- [x] Find out why the hold requests are slow. The first run was correct (5 holds, 995 `SEATS_SOLD_OUT`) but p95 was 1.56 s against the 150 ms rule. Change one setting at a time and run the same test again on a fresh stack, starting with the database pool, which is 5 connections (`maximum-pool-size` in `application.yml`). Keep the first result as the "before" and write each new run next to it in `docs/benchmarks/`, with the one change made and the honest numbers. A change that helps becomes its own commit with its reason. If the rule is still missed after a few tries, write down the best result and why it is not reached, and do not change the rule
+- [x] Step 5c, decide in Redis first: so far the pool of 20 gives p95 of about 500 ms (two runs), and the 150 ms rule is still failed. Every hold request, even the 995 that lose, reads the event and the seat from the database before Redis decides. Move the Redis claim to the start of `HoldService.hold`. Only a claimed seat goes on to the database transaction, which already checks the event and the seat again. This is safe because the Redis keys hold the tenant and event ids, so only real free seats of an on-sale event of that tenant can be claimed. The price is a change in what a refused hold says: a draft event, another tenant's event, an unknown seat and a closed event all answer `SEATS_SOLD_OUT` and no longer `NOT_FOUND`, with one plain message. Update the tests that expect the old answers, and add a test that another tenant's buyer cannot take a seat (`HoldEndpointTest`, `EventSaleTest`)
+- [x] Step 5d, measure it: run the same test again on a fresh stack with the new code, and write the run next to the earlier ones in `docs/benchmarks/` with the honest numbers. This is the last tuning try. If p95 is still above 150 ms, write down the best result and why the rule is not reached on this machine, and do not change the rule
+- [x] Update this file and the README with what was built and any decisions (Phase 20 built: the `bench` data, the k6 burst with its pass rules, and four real runs recorded in `docs/benchmarks/contention-burst.md`; every run was correct, and the best p95 is 377.87 ms against the 150 ms rule, which is not reached; 225 tests pass in total; decisions are listed under Decisions). The tag `v0.2.0` is proposed, not made
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -389,3 +390,27 @@ Measure the real app, not only the tests: 1000 different buyers go for 5 seats a
   Redis, still start. The test settings raise the limits to 1000000, and the rate limit tests set their own.
 - The speed tests (Phase 20) send all requests from 127.0.0.1, so they must raise `RATE_LIMIT_REQUESTS` or they will
   be refused.
+- Phase 20 measured the real app with k6: 1000 different buyers ask for 5 seats at once, 100 virtual users, one laptop
+  with 2 cores (4 threads) running the whole stack. Every run was correct: exactly 5 holds and 995 `SEATS_SOLD_OUT`, no
+  other answer, and PostgreSQL, Redis and the API agreed. Only the speed rule was missed.
+- The runs, hold p95: pool 5 gave 1.56 s; pool 20 gave 501 ms and, repeated, 501 ms; pool 20 with the Redis claim first
+  gave 378 ms. The rule is p95 under 150 ms. It is not reached, and the rule was not changed. The numbers are in
+  `docs/benchmarks/contention-burst.md`; each is one run, and the other figures varied by tens of milliseconds between
+  runs.
+- The database pool is now 20 (`DB_POOL_SIZE`, default 20), which matches the pool PgBouncer keeps. It was 5, and
+  hold requests waited for a connection. This was the biggest gain.
+- A hold now asks Redis first. A refused request costs no database read, because the Redis keys hold the tenant and
+  event ids and only the free seats of an event on sale. The transaction still checks the event and the seat before
+  anything is saved, so a seat still cannot be sold twice. This replaces the earlier note that a hold on an event that
+  is not on sale says "This event is not on sale": a draft event, another tenant's event, an unknown seat, a closed
+  event and a taken seat all answer `SEATS_SOLD_OUT` (422) with "This seat is not available", because Redis cannot tell
+  them apart once the last seat is gone. Another tenant's data is still hidden. The old message remains only if the
+  event closes between the claim and the save.
+- Moving the Redis claim first made p95 better, but not the other figures. What is left is not explained. A guess, not
+  measured: with 2 cores the CPU is the limit. The final benchmark phase (Phase 42) runs the burst again on the full
+  stack.
+- The speed tests did not show a need for the row lock on the event (Phase 17 gap, settled in Phase 18), so it is not
+  added.
+- The bench data is fake: one tenant, 1 admin and 1000 buyers on `example.com`, one fake password hashed once, one event
+  on sale with 5 seats. It is made only with the `bench` profile on an empty database, so every run starts from a fresh
+  stack. k6 runs from its Docker image; the steps are in `bench/README.md`.
