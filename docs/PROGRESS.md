@@ -18,7 +18,7 @@
 - Phase 16 complete
 - Phase 17 complete
 - Phase 18 complete
-- Next: Phase 19 (not planned yet)
+- Next: Phase 19, step 1 (the counter)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -186,6 +186,13 @@ A buyer turns a hold into an order, or gives the hold back. Paying comes later (
 - [x] Release: `POST /holds/{id}/release` ends the buyer's ACTIVE hold (RELEASED), cancels its PENDING order, frees the seat and gives it back in Redis, the same way expiry does (`HoldReleaseService`)
 - [x] Test the whole flow with real PostgreSQL and Redis: hold, checkout, release, an expired hold with an order, and that another buyer can then take the seat (`CheckoutAndReleaseTest`, 10 tests on throwaway `postgres:16-alpine` and `redis:7-alpine` containers)
 - [x] Update this file and the README with what was built and any decisions (Phase 18 built: a buyer can check out a hold into an order or release it, and an expired hold cancels its order; 208 tests pass in total; decisions are listed under Decisions)
+
+## Phase 19: Rate limiter
+One client cannot flood the app: each IP address may make 100 requests per minute, and the next one is refused with `RATE_LIMITED` (429). Redis keeps the count.
+- [ ] The counter: a Lua script keeps the times of the last requests of one key in Redis, counts those inside the window and refuses when the limit is reached, in one atomic step (`RateLimiter`, limit and window set in `application.yml`). Test that 100 requests pass and the 101st is refused, that the window slides, and that keys do not affect each other
+- [ ] The filter: every request is counted by the caller's IP address before login is checked. A refused request gets the usual error format with `RATE_LIMITED` (429) and a `Retry-After` header. `/actuator/health` is not counted. `POST /auth/login` has its own lower limit of 10 per minute per IP, so passwords cannot be tried quickly, and the 11th attempt in a minute is refused. The other tests run with a very high limit, so they never hit it
+- [ ] If Redis fails, requests go through and the failure is logged. The API description shows 429 on every endpoint
+- [ ] Update this file and the README with what was built and any decisions
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
