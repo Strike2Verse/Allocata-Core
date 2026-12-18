@@ -342,7 +342,7 @@ class HoldEndpointTest {
 		}
 
 		// Timing decides whether a repeat finds the first still running (409) or finished (201).
-		assertThat(statuses).contains(201).containsOnly(201, 409);
+		assertThat(statuses).contains(201).isSubsetOf(201, 409);
 		assertThat(holdsOf(tenant)).hasSize(1);
 	}
 
