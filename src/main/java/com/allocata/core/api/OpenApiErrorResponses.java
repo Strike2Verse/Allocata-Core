@@ -48,6 +48,8 @@ class OpenApiErrorResponses {
 		else {
 			add(operation, ErrorCode.UNAUTHORIZED, ErrorCode.UNAUTHORIZED.defaultMessage());
 		}
+		// Every request is counted before anything else, so every endpoint can answer 429.
+		add(operation, ErrorCode.RATE_LIMITED, ErrorCode.RATE_LIMITED.defaultMessage());
 		if (path.startsWith("/admin/")) {
 			add(operation, ErrorCode.FORBIDDEN, ErrorCode.FORBIDDEN.defaultMessage());
 		}

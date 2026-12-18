@@ -65,9 +65,9 @@ class OpenApiTest {
 	void endpointsListTheErrorsTheyCanReturn() throws Exception {
 		mockMvc.perform(get("/v3/api-docs"))
 				.andExpect(jsonPath("$.paths['/admin/events/{eventId}/seats'].post.responses.keys()",
-						containsInAnyOrder("201", "400", "401", "403", "404")))
+						containsInAnyOrder("201", "400", "401", "403", "404", "429")))
 				.andExpect(jsonPath("$.paths['/events'].get.responses.keys()",
-						containsInAnyOrder("200", "400", "401")))
+						containsInAnyOrder("200", "400", "401", "429")))
 				.andExpect(jsonPath("$.paths['/events/{id}'].get.responses['404'].description").value("NOT_FOUND"));
 	}
 
