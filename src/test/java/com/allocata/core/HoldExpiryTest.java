@@ -30,6 +30,9 @@ import com.allocata.core.hold.HoldService;
 import com.allocata.core.hold.HoldStatus;
 import com.allocata.core.hold.SeatHold;
 import com.allocata.core.hold.SeatHoldRepository;
+import com.allocata.core.order.Order;
+import com.allocata.core.order.OrderRepository;
+import com.allocata.core.order.OrderStatus;
 import com.allocata.core.seat.Seat;
 import com.allocata.core.seat.SeatRepository;
 import com.allocata.core.seat.SeatStatus;
@@ -97,6 +100,9 @@ class HoldExpiryTest {
 	@Autowired
 	private SeatHoldRepository holds;
 
+	@Autowired
+	private OrderRepository orders;
+
 	@Test
 	void anOverdueHoldExpiresOnceAndFreesItsSeat() {
 		SeatHold hold = newHold(Instant.now().minus(1, ChronoUnit.MINUTES), HoldStatus.ACTIVE);
@@ -108,6 +114,28 @@ class HoldExpiryTest {
 		assertThat(statusOf(hold)).isEqualTo(HoldStatus.EXPIRED);
 		assertThat(seatStatusOf(hold)).isEqualTo(SeatStatus.AVAILABLE);
 		assertThat(expiry.expire(hold.getId())).isEmpty();
+	}
+
+	@Test
+	void anExpiredHoldCancelsItsPendingOrder() {
+		SeatHold hold = newHold(Instant.now().minus(1, ChronoUnit.MINUTES), HoldStatus.ACTIVE);
+		Order order = orders.save(new Order(hold.getTenantId(), hold.getUserId(), hold.getSeatId(), hold.getId(), 5000));
+
+		assertThat(expiry.expire(hold.getId())).isPresent();
+
+		assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.CANCELLED);
+		assertThat(statusOf(hold)).isEqualTo(HoldStatus.EXPIRED);
+		assertThat(seatStatusOf(hold)).isEqualTo(SeatStatus.AVAILABLE);
+	}
+
+	@Test
+	void aHoldThatIsNotDueKeepsItsOrder() {
+		SeatHold hold = newHold(Instant.now().plus(10, ChronoUnit.MINUTES), HoldStatus.ACTIVE);
+		Order order = orders.save(new Order(hold.getTenantId(), hold.getUserId(), hold.getSeatId(), hold.getId(), 5000));
+
+		assertThat(expiry.expire(hold.getId())).isEmpty();
+
+		assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PENDING);
 	}
 
 	@Test
