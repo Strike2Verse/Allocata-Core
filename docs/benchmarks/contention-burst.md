@@ -11,7 +11,7 @@ taken. No request failed. But p95 of the hold requests was **1.56 s**, and the r
 | Item | Value |
 |------|-------|
 | Date | 2026-12-18 |
-| Machine | One laptop, 4 CPU cores, about 8 GB memory |
+| Machine | One laptop, 2 CPU cores (4 threads), about 8 GB memory |
 | What ran on it | The app, PostgreSQL, PgBouncer, Redis, RabbitMQ and k6 (in Docker), all at the same time |
 | App | `./mvnw spring-boot:run` with the `bench` profile |
 | Rate limits | `RATE_LIMIT_REQUESTS` and `RATE_LIMIT_LOGIN_REQUESTS` set to 100000 (every request comes from one IP address) |
@@ -57,7 +57,7 @@ The burst took 7.6 s for 1000 hold requests (about 12.6 per second). The setup, 
   taken, and the API, the database and Redis agree.
 - The speed target was missed by a wide margin on this setup.
 - We have **not** found out why it is slow. The machine ran the app, four services and k6 together on
-  4 cores, so the times are probably worse than on a real server, but that is a guess and not
+  2 cores (4 threads), so the times are probably worse than on a real server, but that is a guess and not
   something we measured. The cause is looked at in a separate step.
 
 ---
