@@ -1,6 +1,7 @@
 package com.allocata.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -27,12 +28,17 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import com.allocata.core.api.ApiException;
+import com.allocata.core.api.ErrorCode;
 import com.allocata.core.event.Event;
 import com.allocata.core.event.EventRepository;
 import com.allocata.core.event.EventStatus;
 import com.allocata.core.hold.FreeSeatKeys;
+import com.allocata.core.hold.HoldKeys;
 import com.allocata.core.hold.HoldService;
 import com.allocata.core.hold.HoldStatus;
+import com.allocata.core.hold.SeatHold;
+import com.allocata.core.hold.SeatHoldRepository;
 import com.allocata.core.seat.Seat;
 import com.allocata.core.seat.SeatRepository;
 import com.allocata.core.security.CurrentUser;
@@ -43,11 +49,11 @@ import com.allocata.core.user.User;
 import com.allocata.core.user.UserRepository;
 import com.allocata.core.user.UserRole;
 
-/** Putting an event on sale, from the request down to Postgres and Redis. All data is fake. */
+/** Putting an event on sale and closing it, from the request down to Postgres and Redis. All data is fake. */
 @SpringBootTest(properties = "allocata.jwt.secret=test-only-secret-with-at-least-32-characters")
 @AutoConfigureMockMvc
 @Testcontainers
-class PublishEventTest {
+class EventSaleTest {
 
 	// Same images as docker-compose.yml, so the test matches the real services.
 	@Container
@@ -92,6 +98,9 @@ class PublishEventTest {
 
 	@Autowired
 	private SeatRepository seats;
+
+	@Autowired
+	private SeatHoldRepository holds;
 
 	@Test
 	void aPublishedEventCanBeBoughtFrom() throws Exception {
@@ -177,7 +186,88 @@ class PublishEventTest {
 		publish(event, token(newTenant(), UserRole.ADMIN)).andExpect(status().isNotFound());
 	}
 
+	@Test
+	void aClosedEventTakesNoNewHoldsAndLeavesNothingInRedis() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newDraft(tenant);
+		Seat seat = newSeat(event, "A1");
+		String admin = token(tenant, UserRole.ADMIN);
+		publish(event, admin).andExpect(status().isOk());
+
+		close(event, admin)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.status").value("CLOSED"));
+
+		assertThat(redis.hasKey(FreeSeatKeys.forEvent(tenant.getId(), event.getId()))).isFalse();
+		assertThat(redis.hasKey(HoldKeys.forEvent(tenant.getId(), event.getId()))).isFalse();
+		User buyer = users.save(new User(tenant.getId(), "buyer@example.com", UserRole.BUYER));
+		CurrentUser user = new CurrentUser(buyer.getId(), tenant.getId(), UserRole.BUYER);
+		assertThatThrownBy(() -> holdService.hold(user, event.getId(), seat.getId()))
+				.isInstanceOfSatisfying(ApiException.class,
+						e -> assertThat(e.code()).isEqualTo(ErrorCode.SEATS_SOLD_OUT));
+	}
+
+	@Test
+	void aHoldThatAlreadyExistsStaysWhenTheEventCloses() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newDraft(tenant);
+		Seat seat = newSeat(event, "A1");
+		String admin = token(tenant, UserRole.ADMIN);
+		publish(event, admin).andExpect(status().isOk());
+		User buyer = users.save(new User(tenant.getId(), "buyer@example.com", UserRole.BUYER));
+		CurrentUser user = new CurrentUser(buyer.getId(), tenant.getId(), UserRole.BUYER);
+		SeatHold hold = holdService.hold(user, event.getId(), seat.getId());
+
+		close(event, admin).andExpect(status().isOk());
+
+		assertThat(holds.findById(hold.getId()).orElseThrow().getStatus()).isEqualTo(HoldStatus.ACTIVE);
+	}
+
+	@Test
+	void closingAgainRemovesTheRedisSetsAgain() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newDraft(tenant);
+		newSeat(event, "A1");
+		String admin = token(tenant, UserRole.ADMIN);
+		publish(event, admin).andExpect(status().isOk());
+		close(event, admin).andExpect(status().isOk());
+		redis.opsForSet().add(FreeSeatKeys.forEvent(tenant.getId(), event.getId()), "left-over");
+
+		close(event, admin).andExpect(status().isOk());
+
+		assertThat(redis.hasKey(FreeSeatKeys.forEvent(tenant.getId(), event.getId()))).isFalse();
+	}
+
+	@Test
+	void aDraftCannotBeClosed() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newDraft(tenant);
+
+		close(event, token(tenant, UserRole.ADMIN))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.error.code").value("INVALID_STATE_TRANSITION"));
+
+		assertThat(events.findById(event.getId()).orElseThrow().getStatus()).isEqualTo(EventStatus.DRAFT);
+	}
+
+	@Test
+	void buyersAndOtherTenantsCannotClose() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newDraft(tenant);
+		newSeat(event, "A1");
+		publish(event, token(tenant, UserRole.ADMIN)).andExpect(status().isOk());
+
+		close(event, token(tenant, UserRole.BUYER)).andExpect(status().isForbidden());
+		close(event, token(newTenant(), UserRole.ADMIN)).andExpect(status().isNotFound());
+		assertThat(events.findById(event.getId()).orElseThrow().getStatus()).isEqualTo(EventStatus.ON_SALE);
+	}
+
 	// Helpers
+
+	private ResultActions close(Event event, String token) throws Exception {
+		return mockMvc.perform(post("/admin/events/" + event.getId() + "/close")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
+	}
 
 	private ResultActions publish(Event event, String token) throws Exception {
 		return mockMvc.perform(post("/admin/events/" + event.getId() + "/publish")

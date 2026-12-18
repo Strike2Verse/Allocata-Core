@@ -15,7 +15,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 
-/** Selling status of an event. Under {@code /admin}, so only admins get here. */
+/** Putting an event on sale and closing it. Under {@code /admin}, so only admins get here. */
 @RestController
 @Tag(name = "Events")
 public class EventSaleController {
@@ -31,5 +31,12 @@ public class EventSaleController {
 	@PostMapping("/admin/events/{id}/publish")
 	public ApiResponse<EventResponse> publish(CurrentUser user, @PathVariable UUID id, HttpServletRequest http) {
 		return ApiResponse.ok(sales.publish(user, id), RequestIds.traceId(http));
+	}
+
+	@Operation(summary = "Close an event",
+			description = "Admins only. An ON_SALE event becomes CLOSED and takes no new holds. Holds that already exist expire as usual. Asking again is safe.")
+	@PostMapping("/admin/events/{id}/close")
+	public ApiResponse<EventResponse> close(CurrentUser user, @PathVariable UUID id, HttpServletRequest http) {
+		return ApiResponse.ok(sales.close(user, id), RequestIds.traceId(http));
 	}
 }
