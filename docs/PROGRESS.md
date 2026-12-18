@@ -19,7 +19,7 @@
 - Phase 17 complete
 - Phase 18 complete
 - Phase 19 complete
-- Next: Phase 20, step 1 (the benchmark data)
+- Next: Phase 20, step 5 (find out why the hold requests are slow)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -201,6 +201,7 @@ Measure the real app, not only the tests: 1000 different buyers go for 5 seats a
 - [ ] The k6 script `bench/contention-burst.js`: before the burst it logs in the 1000 buyers and reads the event and its 5 seats. Then 100 virtual users share 1000 requests (one per buyer, 15 seconds at most). Each buyer asks for one of the 5 seats and sends a new `Idempotency-Key`. A 201 and a 422 both count as expected answers. It checks the response body of each answer
 - [ ] The pass rules as k6 thresholds: exactly 5 answers are 201, exactly 995 are `SEATS_SOLD_OUT` (422), no 500, `http_req_failed` under 1%, and p95 under 150 ms. After the run, check the data too: 5 ACTIVE holds, 5 seats HELD, and no free seat left in Redis. The run needs the rate limits raised (`RATE_LIMIT_REQUESTS` and `RATE_LIMIT_LOGIN_REQUESTS`), because all requests come from 127.0.0.1
 - [ ] Run it for real on a fresh stack and write the results in `docs/benchmarks/` with the date, the machine, the settings and the honest numbers, also if a rule fails. k6 runs from its Docker image, so nothing is installed. A failed rule is looked at in a separate step, not hidden
+- [ ] Find out why the hold requests are slow. The first run was correct (5 holds, 995 `SEATS_SOLD_OUT`) but p95 was 1.56 s against the 150 ms rule. Change one setting at a time and run the same test again on a fresh stack, starting with the database pool, which is 5 connections (`maximum-pool-size` in `application.yml`). Keep the first result as the "before" and write each new run next to it in `docs/benchmarks/`, with the one change made and the honest numbers. A change that helps becomes its own commit with its reason. If the rule is still missed after a few tries, write down the best result and why it is not reached, and do not change the rule
 - [ ] Update this file and the README with what was built and any decisions. Then propose the tag `v0.2.0`
 
 ## Decisions
