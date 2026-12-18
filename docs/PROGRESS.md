@@ -16,7 +16,8 @@
 - Phase 14 complete
 - Phase 15 complete
 - Phase 16 complete
-- Next: Phase 17, step 1 (allowed status changes)
+- Phase 17 complete
+- Next: Phase 18 (not planned yet)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -171,11 +172,11 @@ A hold that is not bought in time ends, and its seat can be taken again. A sweep
 
 ## Phase 17: State machine
 Events, seats, holds and orders may change status only in allowed ways. An organizer can put an event on sale and close it through the API.
-- [ ] Define the allowed status changes in one place and refuse all others: event DRAFT to ON_SALE to CLOSED; seat AVAILABLE to HELD to SOLD, or HELD back to AVAILABLE; hold ACTIVE to EXPIRED, RELEASED or CONVERTED; order PENDING to PAID or CANCELLED. Test every refused change
-- [ ] Add a version to events, so two changes at the same moment cannot both be saved
-- [ ] Admin endpoint to put an event on sale: its free seats are copied to Redis, and a seat added to an on-sale event goes to Redis too. An event with no seats is refused. If loading Redis fails, asking again loads it
-- [ ] Admin endpoint to close an event: its Redis sets are removed and no new hold is accepted. The event is checked again when a hold is saved, so a hold made while closing is refused
-- [ ] Update this file and the README with what was built and any decisions
+- [x] Define the allowed status changes in one place and refuse all others: event DRAFT to ON_SALE to CLOSED; seat AVAILABLE to HELD to SOLD, or HELD back to AVAILABLE; hold ACTIVE to EXPIRED, RELEASED or CONVERTED; order PENDING to PAID or CANCELLED. Test every refused change (`StatusRules`; the entities change status only through it; `StatusRulesTest` tries every pair of statuses)
+- [x] Add a version to events, so two changes at the same moment cannot both be saved (`V17__add_version_to_events`; `HoldRaceTest` saves from an old copy and is refused)
+- [x] Admin endpoint to put an event on sale: its free seats are copied to Redis, and a seat added to an on-sale event goes to Redis too. An event with no seats is refused. If loading Redis fails, asking again loads it (`POST /admin/events/{id}/publish`; `FreeSeats` adds seats to Redis)
+- [x] Admin endpoint to close an event: its Redis sets are removed and no new hold is accepted. The event is checked again when a hold is saved, so a hold made while closing is refused (`POST /admin/events/{id}/close`; `EventSaleTest` covers both endpoints)
+- [x] Update this file and the README with what was built and any decisions (Phase 17 built: events go from DRAFT to ON_SALE to CLOSED through the API and every status change follows one list of rules; 195 tests pass in total; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -311,11 +312,25 @@ Events, seats, holds and orders may change status only in allowed ways. An organ
   runs again. The one-seat-per-buyer rule and the database still stop a second hold.
 - Fix for later: when charges arrive (Phase 31), keep the key in PostgreSQL in the same transaction as the change, so a
   repeat can never charge twice. The hold endpoint can move to the same way then.
-- Basic CI was added early, before Phase 41: GitHub Actions runs all tests on pull requests to `main` and after a
-  merge, and skips changes to Markdown files only.
+- Basic CI was added early, before Phase 41: GitHub Actions runs all tests on pull requests to `main` and skips changes
+  to Markdown files only. After a merge it runs again only when `pom.xml` changed, so the Maven downloads stay cached.
 - Phase 16 scope: expiry only. Checkout (Phase 18) must check `expires_at` itself, because the sweep runs every few
   seconds. Offering a freed seat to the waitlist and publishing an event come in later phases.
 - If Redis fails after the database save, the sweep tries the release again on each run. The list is kept in memory,
   because a restart rebuilds Redis from the database anyway. A retry is dropped if the buyer already holds again.
 - The startup rebuild is safe for one app instance only. A second instance starting up could undo a claim made through
   the first. Fix it before running more than one.
+- Phase 17 scope: the rules cover events, seats, holds and orders. A final status has no way out, so a CLOSED event
+  cannot reopen and a SOLD seat stays sold. Cancelling events, refunds and editing an event are not built.
+- A refused status change throws `IllegalStateException` in the entity, and the API answers `INVALID_STATE_TRANSITION`
+  (409), a code added beyond the first list. A draft with no seats is `VALIDATION_FAILED`.
+- This closes the Phase 11 and 13 notes: a seat added to an on-sale event goes to Redis at once, and closing an event
+  removes its sets. The startup rebuild remains only as a safety net.
+- Publishing again, or closing again, repeats the Redis step. This is how a Redis failure is fixed without a restart.
+  `FreeSeats.offer` only adds, so it cannot undo a claim; the database still stops a seat from being sold twice.
+- A hold on an event that is not on sale is `SEATS_SOLD_OUT` with the message "This event is not on sale". Holds that
+  already exist stay ACTIVE after a close and expire as usual.
+- Gap: a hold saved in the instant an event closes can still get through. It expires, and checkout (Phase 18) must
+  refuse closed events. A row lock on the event can close the gap; decide it in Phase 18, after measuring the cost in
+  Phase 20.
+- A seat added at the exact moment its event is published can be missed; publishing again offers it.

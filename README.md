@@ -132,10 +132,11 @@ Every response has the same shape. A failure carries one of these codes:
 | `FORBIDDEN` | 403 | Your role may not do this |
 | `NOT_FOUND` | 404 | It does not exist, or you may not see it |
 | `METHOD_NOT_ALLOWED` | 405 | The address exists, but not for this method |
+| `INVALID_STATE_TRANSITION` | 409 | This status change is not allowed, for example closing a draft |
 | `HOLD_ALREADY_EXISTS` | 409 | You already hold a seat for this event |
 | `REQUEST_IN_PROGRESS` | 409 | The same request is still being processed |
 | `HOLD_EXPIRED` | 410 | Reserved for seat holds |
-| `SEATS_SOLD_OUT` | 422 | The seat you asked for is already taken |
+| `SEATS_SOLD_OUT` | 422 | The seat you asked for is already taken, or the event is not on sale |
 | `RATE_LIMITED` | 429 | Reserved for rate limiting |
 | `INTERNAL_ERROR` | 500 | A fault in the app; quote the `trace_id` when reporting it |
 
@@ -151,7 +152,7 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 16 (hold expiry) is complete. Built and
+**Current phase:** Phase 17 (state machine) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database
@@ -168,7 +169,8 @@ tested so far:
 - race tests where 1000 buyers ask for 5 seats at once and exactly 5 get one
 - an `Idempotency-Key` header on the hold endpoint, so a repeated request runs only once and gets the same answer
 - hold expiry: a hold not bought within 10 minutes ends, and another buyer can take the seat
-- GitHub Actions running the tests on pull requests and on `main`
+- one list of allowed status changes, and admin endpoints to put an event on sale and to close it
+- GitHub Actions running the tests on pull requests, and on `main` when `pom.xml` changes
 
 Payments and event delivery are not built yet.
 
