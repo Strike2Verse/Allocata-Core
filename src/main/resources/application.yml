@@ -10,7 +10,9 @@ spring:
     username: ${POSTGRES_USER}
     password: ${POSTGRES_PASSWORD}
     hikari:
-      maximum-pool-size: 5
+      # 5 left most hold requests waiting for a connection in the speed test (Phase 20). 20 matches
+      # the pool PgBouncer keeps for the database (DEFAULT_POOL_SIZE in docker-compose.yml).
+      maximum-pool-size: ${DB_POOL_SIZE:20}
   jpa:
     hibernate:
       # Flyway owns the schema. Hibernate only checks that entities match the
