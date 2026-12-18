@@ -145,3 +145,48 @@ raised. It is a repeat of run 2, to see how much a run varies.
   agreeing.
 - **The p95 rule is still failed**, at about 500 ms against 150 ms. A pool of 20 is not enough on its own.
 - We have not found what is left of the slowness.
+
+---
+
+# Experiment 2: the Redis claim comes first
+
+The code change of step 5c: a hold asks Redis first, so a refused request no longer reads the event and the
+seat from the database. The pool is 20 (the default now). It is the same test on the same laptop with an
+empty database and the rate limits raised, one run.
+
+## All runs side by side
+| | Run 1: pool 5 | Run 2: pool 20 | Run 3: pool 20 (repeat) | Run 4: pool 20 + Redis first |
+|---|---|---|---|---|
+| Holds made (201) | 5 | 5 | 5 | 5 |
+| Seat taken (422) | 995 | 995 | 995 | 995 |
+| Other answers | 0 | 0 | 0 | 0 |
+| Seats HELD after the run | 5 | 5 | 5 | 5 |
+| Failed hold requests | 0.00% | 0.00% | 0.00% | 0.00% |
+| Hold p95 (rule: under 150 ms) | 1.56 s, failed | 501.04 ms, failed | 500.92 ms, failed | **377.87 ms, failed** |
+| Hold p90 | 1.25 s | 335.49 ms | 411.80 ms | 338.66 ms |
+| Hold average | 707.13 ms | 208.33 ms | 237.98 ms | 196.24 ms |
+| Hold median | 592.75 ms | 174.02 ms | 196.19 ms | 159.76 ms |
+| Hold slowest | 3.26 s | 751.31 ms | 974.01 ms | 786.32 ms |
+| Time for the 1000 hold requests | 7.6 s | 2.3 s | 2.7 s | 2.5 s |
+
+## Checked directly after run 4
+| Check | Result |
+|-------|--------|
+| `seat_holds` in PostgreSQL | 5 rows, all `ACTIVE` |
+| `seats` in PostgreSQL | 5 rows, all `HELD` |
+| `free_seats` key in Redis | none |
+| App log | no errors or exceptions |
+
+## What this means
+- The answers stayed correct: exactly 5 holds and 995 refusals, and the database and Redis agree.
+- p95 fell from about 500 ms to 378 ms, roughly a quarter. The other numbers (p90, average, median,
+  the time for the 1000 requests) are in the same range as runs 2 and 3, which varied by tens of
+  milliseconds between themselves. So with one run we can say p95 looks better, but we cannot say the
+  change made the whole burst faster.
+- **The p95 rule is still failed**: 378 ms against 150 ms.
+- Skipping the two database reads for refused requests did not change the speed much. Whatever is left
+  is not mainly those reads. The requests per second were almost the same as before (about 26 a second).
+- We have not found what is left. A guess we have not measured: the laptop has 2 cores (4 threads) and
+  runs the app, four services and k6 together, so the CPU may be the limit now.
+- This was the last tuning try planned for this phase. The best result is run 4, and the rule is not
+  reached on this machine.
