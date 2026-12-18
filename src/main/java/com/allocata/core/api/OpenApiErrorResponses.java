@@ -66,6 +66,11 @@ class OpenApiErrorResponses {
 		if (path.contains("{")) {
 			add(operation, ErrorCode.NOT_FOUND, "Event not found");
 		}
+		if (path.endsWith("/release")) {
+			add(operation, ErrorCode.FORBIDDEN, ErrorCode.FORBIDDEN.defaultMessage());
+			add(operation, ErrorCode.NOT_FOUND, "Hold not found");
+			add(operation, ErrorCode.HOLD_EXPIRED, ErrorCode.HOLD_EXPIRED.defaultMessage());
+		}
 	}
 
 	private static void add(Operation operation, ErrorCode code, String message) {

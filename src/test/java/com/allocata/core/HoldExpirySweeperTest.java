@@ -16,7 +16,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
-import com.allocata.core.hold.ExpiredHold;
+import com.allocata.core.hold.EndedHold;
 import com.allocata.core.hold.HoldExpiryService;
 import com.allocata.core.hold.HoldExpirySweeper;
 import com.allocata.core.hold.HoldStatus;
@@ -36,7 +36,7 @@ class HoldExpirySweeperTest {
 	void oneFailureDoesNotStopTheRest() {
 		SeatHold failing = holdWithId(UUID.randomUUID());
 		SeatHold working = holdWithId(UUID.randomUUID());
-		ExpiredHold expired = new ExpiredHold(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+		EndedHold expired = new EndedHold(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
 				UUID.randomUUID());
 		when(holds.findByStatusAndExpiresAtBefore(eq(HoldStatus.ACTIVE), any(Instant.class)))
 				.thenReturn(List.of(failing, working));
@@ -51,7 +51,7 @@ class HoldExpirySweeperTest {
 
 	@Test
 	void aFailedReleaseIsTriedAgainUntilItWorks() {
-		ExpiredHold expired = oneExpiredHoldWhoseFirstReleaseFails();
+		EndedHold expired = oneExpiredHoldWhoseFirstReleaseFails();
 
 		sweeper.sweep();
 		sweeper.sweep();
@@ -63,7 +63,7 @@ class HoldExpirySweeperTest {
 
 	@Test
 	void aRetryIsDroppedWhenTheBuyerHoldsAgain() {
-		ExpiredHold expired = oneExpiredHoldWhoseFirstReleaseFails();
+		EndedHold expired = oneExpiredHoldWhoseFirstReleaseFails();
 		when(holds.findUserIdsByEvent(expired.tenantId(), expired.eventId(), HoldStatus.ACTIVE))
 				.thenReturn(List.of(expired.buyerId()));
 
@@ -76,9 +76,9 @@ class HoldExpirySweeperTest {
 	// Helpers
 
 	/** One overdue hold on the first sweep only, and Redis failing the first release of it. */
-	private ExpiredHold oneExpiredHoldWhoseFirstReleaseFails() {
+	private EndedHold oneExpiredHoldWhoseFirstReleaseFails() {
 		SeatHold hold = holdWithId(UUID.randomUUID());
-		ExpiredHold expired = new ExpiredHold(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+		EndedHold expired = new EndedHold(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
 				UUID.randomUUID());
 		when(holds.findByStatusAndExpiresAtBefore(eq(HoldStatus.ACTIVE), any(Instant.class)))
 				.thenReturn(List.of(hold), List.of());

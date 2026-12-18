@@ -22,7 +22,7 @@ import com.allocata.core.api.ApiException;
 import com.allocata.core.api.ErrorCode;
 import com.allocata.core.event.Event;
 import com.allocata.core.event.EventRepository;
-import com.allocata.core.hold.ExpiredHold;
+import com.allocata.core.hold.EndedHold;
 import com.allocata.core.hold.FreeSeatLoader;
 import com.allocata.core.hold.HoldExpiryService;
 import com.allocata.core.hold.HoldExpirySweeper;
@@ -109,7 +109,7 @@ class HoldExpiryTest {
 		Seat seat = seats.findById(hold.getSeatId()).orElseThrow();
 
 		assertThat(expiry.expire(hold.getId()))
-				.contains(new ExpiredHold(hold.getTenantId(), seat.getEventId(), seat.getId(), hold.getUserId()));
+				.contains(new EndedHold(hold.getTenantId(), seat.getEventId(), seat.getId(), hold.getUserId()));
 
 		assertThat(statusOf(hold)).isEqualTo(HoldStatus.EXPIRED);
 		assertThat(seatStatusOf(hold)).isEqualTo(SeatStatus.AVAILABLE);
