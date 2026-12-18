@@ -17,7 +17,8 @@
 - Phase 15 complete
 - Phase 16 complete
 - Phase 17 complete
-- Next: Phase 18, step 1 (checkout)
+- Phase 18 complete
+- Next: Phase 19 (not planned yet)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -180,11 +181,11 @@ Events, seats, holds and orders may change status only in allowed ways. An organ
 
 ## Phase 18: Checkout and release
 A buyer turns a hold into an order, or gives the hold back. Paying comes later (Phase 31), so an order stays PENDING and its seat stays held until then. The library plan's return and overdue steps become release, because a ticket is not lent out.
-- [ ] Checkout: `POST /orders` with the hold id turns the buyer's ACTIVE hold into a PENDING order at the seat price, in one transaction. It needs an `Idempotency-Key`, and asking again for the same hold returns the same order. A hold that is not found or not yours is NOT_FOUND, an ended or overdue hold is HOLD_EXPIRED (410), and an event that is not on sale is refused
-- [ ] An expired hold also cancels its PENDING order, in the same transaction: the order becomes CANCELLED and the seat is freed as before
-- [ ] Release: `POST /holds/{id}/release` ends the buyer's ACTIVE hold (RELEASED), cancels its PENDING order, frees the seat and gives it back in Redis, the same way expiry does
-- [ ] Test the whole flow with real PostgreSQL and Redis: hold, checkout, release, an expired hold with an order, and that another buyer can then take the seat
-- [ ] Update this file and the README with what was built and any decisions
+- [x] Checkout: `POST /orders` with the hold id turns the buyer's ACTIVE hold into a PENDING order at the seat price. It needs an `Idempotency-Key`, and asking again for the same hold returns the same order. A hold that is not found or not yours is NOT_FOUND, an ended or overdue hold is HOLD_EXPIRED (410), and an event that is not on sale is refused (`OrderService`, `OrderController`; `CheckoutAndReleaseTest`)
+- [x] An expired hold also cancels its PENDING order, in the same transaction: the order becomes CANCELLED and the seat is freed as before (`HoldEnding` holds what expiry and release share)
+- [x] Release: `POST /holds/{id}/release` ends the buyer's ACTIVE hold (RELEASED), cancels its PENDING order, frees the seat and gives it back in Redis, the same way expiry does (`HoldReleaseService`)
+- [x] Test the whole flow with real PostgreSQL and Redis: hold, checkout, release, an expired hold with an order, and that another buyer can then take the seat (`CheckoutAndReleaseTest`, 10 tests on throwaway `postgres:16-alpine` and `redis:7-alpine` containers)
+- [x] Update this file and the README with what was built and any decisions (Phase 18 built: a buyer can check out a hold into an order or release it, and an expired hold cancels its order; 208 tests pass in total; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -342,3 +343,17 @@ A buyer turns a hold into an order, or gives the hold back. Paying comes later (
   refuse closed events. A row lock on the event can close the gap; decide it in Phase 18, after measuring the cost in
   Phase 20.
 - A seat added at the exact moment its event is published can be missed; publishing again offers it.
+- Phase 18 scope: an order stays PENDING and its seat stays held until paying exists (Phase 31). The hold keeps running after
+  checkout, so an unpaid order ends with its hold: expiry and release both cancel the PENDING order. A buyer who checks out
+  late has little time to pay; a separate payment window can come with Phase 31. The library plan's return and overdue
+  steps are dropped, and release takes their place.
+- Checkout asks again safely: the same hold always gives the same order, with or without the same `Idempotency-Key`,
+  because the database allows one order per hold. Release needs no key, because releasing twice changes nothing.
+- This settles the Phase 17 gap: checkout refuses an event that is not on sale, so a hold that slipped in while an event
+  closed cannot become an order. The row lock on the event is not added; revisit it only if the speed tests (Phase 20)
+  show a need.
+- If Redis fails after a release is saved, the hold is still released and the seat is not offered until the event is
+  published again or the app restarts. A release at the exact moment of expiry can fail once with a server error; asking
+  again gives `HOLD_EXPIRED`.
+- A closed event gives `INVALID_STATE_TRANSITION` at checkout, but `SEATS_SOLD_OUT` when holding. `HoldResponse` now
+  shows the hold `status`.
