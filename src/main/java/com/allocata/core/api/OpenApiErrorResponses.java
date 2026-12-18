@@ -56,6 +56,12 @@ class OpenApiErrorResponses {
 			add(operation, ErrorCode.HOLD_ALREADY_EXISTS, ErrorCode.HOLD_ALREADY_EXISTS.defaultMessage());
 			add(operation, ErrorCode.SEATS_SOLD_OUT, "This seat is already taken");
 		}
+		if (path.equals("/orders")) {
+			add(operation, ErrorCode.FORBIDDEN, ErrorCode.FORBIDDEN.defaultMessage());
+			add(operation, ErrorCode.NOT_FOUND, "Hold not found");
+			add(operation, ErrorCode.HOLD_EXPIRED, ErrorCode.HOLD_EXPIRED.defaultMessage());
+			add(operation, ErrorCode.INVALID_STATE_TRANSITION, "This event is not on sale");
+		}
 		// A path with an id in it can point at something that is not there.
 		if (path.contains("{")) {
 			add(operation, ErrorCode.NOT_FOUND, "Event not found");

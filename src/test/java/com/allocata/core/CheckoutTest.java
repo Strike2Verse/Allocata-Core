@@ -1,0 +1,214 @@
+package com.allocata.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import com.allocata.core.event.Event;
+import com.allocata.core.event.EventRepository;
+import com.allocata.core.hold.FreeSeats;
+import com.allocata.core.hold.HoldService;
+import com.allocata.core.hold.HoldStatus;
+import com.allocata.core.hold.SeatHold;
+import com.allocata.core.hold.SeatHoldRepository;
+import com.allocata.core.order.OrderRepository;
+import com.allocata.core.order.OrderStatus;
+import com.allocata.core.seat.Seat;
+import com.allocata.core.seat.SeatRepository;
+import com.allocata.core.seat.SeatStatus;
+import com.allocata.core.security.CurrentUser;
+import com.allocata.core.security.TokenService;
+import com.allocata.core.tenant.Tenant;
+import com.allocata.core.tenant.TenantRepository;
+import com.allocata.core.user.User;
+import com.allocata.core.user.UserRepository;
+import com.allocata.core.user.UserRole;
+import com.jayway.jsonpath.JsonPath;
+
+/** Checking out a hold, from the request down to Postgres and Redis. All data is fake. */
+@SpringBootTest(properties = { "allocata.jwt.secret=test-only-secret-with-at-least-32-characters",
+		"allocata.holds.sweep-delay=1h" })
+@AutoConfigureMockMvc
+@Testcontainers
+class CheckoutTest {
+
+	// Same images as docker-compose.yml, so the test matches the real services.
+	@Container
+	static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine");
+
+	@Container
+	static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
+
+	/** Points the app and Flyway at the containers instead of the local stack. */
+	@DynamicPropertySource
+	static void serviceProperties(DynamicPropertyRegistry registry) {
+		registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+		registry.add("spring.datasource.username", POSTGRES::getUsername);
+		registry.add("spring.datasource.password", POSTGRES::getPassword);
+		registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
+		registry.add("spring.flyway.user", POSTGRES::getUsername);
+		registry.add("spring.flyway.password", POSTGRES::getPassword);
+		registry.add("spring.data.redis.host", REDIS::getHost);
+		registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
+	}
+
+	@Autowired
+	private MockMvc mockMvc;
+
+	@Autowired
+	private TokenService tokens;
+
+	@Autowired
+	private HoldService holdService;
+
+	@Autowired
+	private FreeSeats freeSeats;
+
+	@Autowired
+	private TenantRepository tenants;
+
+	@Autowired
+	private UserRepository users;
+
+	@Autowired
+	private EventRepository events;
+
+	@Autowired
+	private SeatRepository seats;
+
+	@Autowired
+	private SeatHoldRepository holds;
+
+	@Autowired
+	private OrderRepository orders;
+
+	@Test
+	void aHoldBecomesAPendingOrderAtTheSeatPrice() throws Exception {
+		Setup setup = newSetup();
+
+		checkout(setup.buyer, setup.hold.getId(), "key-1")
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.data.status").value("PENDING"))
+				.andExpect(jsonPath("$.data.price_cents").value(5000))
+				.andExpect(jsonPath("$.data.hold_id").value(setup.hold.getId().toString()))
+				.andExpect(jsonPath("$.data.seat_id").value(setup.seat.getId().toString()));
+
+		assertThat(orders.findByHoldId(setup.hold.getId())).get()
+				.satisfies(order -> assertThat(order.getStatus()).isEqualTo(OrderStatus.PENDING));
+		// Nothing is paid, so the hold and the seat are as before.
+		assertThat(holds.findById(setup.hold.getId()).orElseThrow().getStatus()).isEqualTo(HoldStatus.ACTIVE);
+		assertThat(seats.findById(setup.seat.getId()).orElseThrow().getStatus()).isEqualTo(SeatStatus.HELD);
+	}
+
+	@Test
+	void askingAgainForTheSameHoldReturnsTheSameOrder() throws Exception {
+		Setup setup = newSetup();
+
+		String first = checkout(setup.buyer, setup.hold.getId(), "key-1").andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		String second = checkout(setup.buyer, setup.hold.getId(), "key-2").andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+		assertThat(JsonPath.<String>read(second, "$.data.id")).isEqualTo(JsonPath.<String>read(first, "$.data.id"));
+		// The database is shared by the tests of this class, so only the orders of this hold are counted.
+		assertThat(orders.findAll()).filteredOn(order -> order.getHoldId().equals(setup.hold.getId())).hasSize(1);
+	}
+
+	@Test
+	void anOverdueHoldCannotBeCheckedOut() throws Exception {
+		Setup setup = newSetup();
+		SeatHold hold = holds.findById(setup.hold.getId()).orElseThrow();
+		ReflectionTestUtils.setField(hold, "expiresAt", Instant.now().minus(1, ChronoUnit.MINUTES));
+		holds.save(hold);
+
+		checkout(setup.buyer, setup.hold.getId(), "key-1")
+				.andExpect(status().isGone())
+				.andExpect(jsonPath("$.error.code").value("HOLD_EXPIRED"));
+
+		assertThat(orders.findByHoldId(setup.hold.getId())).isEmpty();
+	}
+
+	@Test
+	void anotherBuyersHoldIsNotFound() throws Exception {
+		Setup setup = newSetup();
+		User other = users.save(new User(setup.tenant.getId(), "other@example.com", UserRole.BUYER));
+
+		checkout(other, setup.hold.getId(), "key-1")
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+		checkout(setup.buyer, UUID.randomUUID(), "key-2").andExpect(status().isNotFound());
+	}
+
+	@Test
+	void aClosedEventTakesNoOrders() throws Exception {
+		Setup setup = newSetup();
+		Event event = events.findById(setup.seat.getEventId()).orElseThrow();
+		event.close();
+		events.save(event);
+
+		checkout(setup.buyer, setup.hold.getId(), "key-1")
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.error.code").value("INVALID_STATE_TRANSITION"));
+
+		assertThat(orders.findByHoldId(setup.hold.getId())).isEmpty();
+	}
+
+	@Test
+	void adminsCannotCheckOut() throws Exception {
+		Setup setup = newSetup();
+		User admin = users.save(new User(setup.tenant.getId(), "admin@example.com", UserRole.ADMIN));
+
+		checkout(admin, setup.hold.getId(), "key-1").andExpect(status().isForbidden());
+	}
+
+	// Helpers
+
+	/** A buyer with an active hold on a seat of an on-sale event, in a new tenant. */
+	private record Setup(Tenant tenant, User buyer, Seat seat, SeatHold hold) {
+	}
+
+	private Setup newSetup() {
+		Tenant tenant = tenants.save(new Tenant("Test Tenant", "tenant-" + UUID.randomUUID()));
+		Event event = new Event(tenant.getId(), "Test Show", "Test Hall", Instant.now().plus(30, ChronoUnit.DAYS));
+		event.putOnSale();
+		events.save(event);
+		Seat seat = seats.save(new Seat(tenant.getId(), event.getId(), "A1", 5000));
+		User buyer = users.save(new User(tenant.getId(), "buyer@example.com", UserRole.BUYER));
+		// The seat is offered in Redis the same way as when an event is published.
+		freeSeats.offer(tenant.getId(), event.getId(), List.of(seat.getId()));
+		SeatHold hold = holdService.hold(new CurrentUser(buyer.getId(), tenant.getId(), UserRole.BUYER),
+				event.getId(), seat.getId());
+		return new Setup(tenant, buyer, seat, hold);
+	}
+
+	private ResultActions checkout(User user, UUID holdId, String key) throws Exception {
+		return mockMvc.perform(post("/orders")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.issue(user))
+				.header("Idempotency-Key", key + "-" + user.getId())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"hold_id\": \"" + holdId + "\"}"));
+	}
+}
