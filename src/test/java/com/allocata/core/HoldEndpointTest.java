@@ -183,7 +183,7 @@ class HoldEndpointTest {
 	}
 
 	@Test
-	void draftEventsOtherTenantsAndSeatsOfOtherEventsAreNotFound() throws Exception {
+	void draftEventsOtherTenantsAndSeatsOfOtherEventsAreSoldOut() throws Exception {
 		Tenant tenant = newTenant();
 		Event draft = newEvent(tenant, false);
 		Seat draftSeat = newSeat(draft, "A1");
@@ -192,12 +192,36 @@ class HoldEndpointTest {
 		load();
 		User buyer = newUser(tenant, UserRole.BUYER);
 
-		hold(draft, draftSeat, buyer).andExpect(status().isNotFound());
-		hold(event, seat, newUser(newTenant(), UserRole.BUYER)).andExpect(status().isNotFound());
-		hold(event, draftSeat, buyer).andExpect(status().isNotFound());
+		// Redis decides first and cannot tell these cases from a taken seat, so every one is SEATS_SOLD_OUT.
+		hold(draft, draftSeat, buyer).andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.error.code").value("SEATS_SOLD_OUT"));
+		hold(event, draftSeat, buyer).andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.error.code").value("SEATS_SOLD_OUT"));
 
 		assertThat(statusOf(seat)).isEqualTo(SeatStatus.AVAILABLE);
+		assertThat(freeSeats(event)).containsExactly(seat.getId().toString());
 		assertThat(holders(event)).isEmpty();
+		assertThat(holds.findBySeatIdAndStatus(draftSeat.getId(), HoldStatus.ACTIVE)).isEmpty();
+	}
+
+	@Test
+	void aBuyerOfAnotherTenantCannotTakeASeat() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		Seat seat = newSeat(event, "A1");
+		load();
+		User stranger = newUser(newTenant(), UserRole.BUYER);
+
+		hold(event, seat, stranger).andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.error.code").value("SEATS_SOLD_OUT"));
+
+		// The seat is still free for the tenant's own buyers, and the stranger holds nothing.
+		assertThat(statusOf(seat)).isEqualTo(SeatStatus.AVAILABLE);
+		assertThat(freeSeats(event)).containsExactly(seat.getId().toString());
+		assertThat(holders(event)).isEmpty();
+		assertThat(holds.findBySeatIdAndStatus(seat.getId(), HoldStatus.ACTIVE)).isEmpty();
+
+		hold(event, seat, newUser(tenant, UserRole.BUYER)).andExpect(status().isCreated());
 	}
 
 	@Test

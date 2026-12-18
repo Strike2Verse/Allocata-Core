@@ -136,7 +136,7 @@ Every response has the same shape. A failure carries one of these codes:
 | `HOLD_ALREADY_EXISTS` | 409 | You already hold a seat for this event |
 | `REQUEST_IN_PROGRESS` | 409 | The same request is still being processed |
 | `HOLD_EXPIRED` | 410 | The hold has ended or its time has run out |
-| `SEATS_SOLD_OUT` | 422 | The seat you asked for is already taken, or the event is not on sale |
+| `SEATS_SOLD_OUT` | 422 | The seat you asked for is not available: it is taken, or the event is not on sale |
 | `RATE_LIMITED` | 429 | Too many requests from your IP address; wait the seconds in the `Retry-After` header |
 | `INTERNAL_ERROR` | 500 | A fault in the app; quote the `trace_id` when reporting it |
 
