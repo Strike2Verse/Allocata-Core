@@ -2,6 +2,8 @@ package com.allocata.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -14,11 +16,13 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -43,6 +47,8 @@ import com.allocata.core.hold.SeatHold;
 import com.allocata.core.hold.SeatHoldRepository;
 import com.allocata.core.order.OrderRepository;
 import com.allocata.core.order.OrderStatus;
+import com.allocata.core.outbox.OutboxEvent;
+import com.allocata.core.outbox.OutboxEventRepository;
 import com.allocata.core.seat.Seat;
 import com.allocata.core.seat.SeatRepository;
 import com.allocata.core.seat.SeatStatus;
@@ -117,6 +123,10 @@ class CheckoutAndReleaseTest {
 
 	@Autowired
 	private OrderRepository orders;
+
+	// A spy behaves like the real repository until a test tells it to fail.
+	@MockitoSpyBean
+	private OutboxEventRepository outbox;
 
 	@Test
 	void aHoldBecomesAPendingOrderAtTheSeatPrice() throws Exception {
@@ -220,6 +230,57 @@ class CheckoutAndReleaseTest {
 	}
 
 	@Test
+	void releasingAHoldWithAnOrderWritesBothEvents() throws Exception {
+		Setup setup = newSetup();
+		checkout(setup.buyer, setup.hold.getId(), "key-1").andExpect(status().isCreated());
+		UUID orderId = orders.findByHoldId(setup.hold.getId()).orElseThrow().getId();
+
+		release(setup.buyer, setup.hold.getId()).andExpect(status().isOk());
+
+		assertThat(eventsOfType(setup, "HOLD_RELEASED")).singleElement()
+				.satisfies(written -> assertThat(written.getAggregateId()).isEqualTo(setup.hold.getId()));
+		assertThat(eventsOfType(setup, "ORDER_CANCELLED")).singleElement().satisfies(written -> {
+			assertThat(written.getAggregateId()).isEqualTo(orderId);
+			assertThat(written.getPayload()).contains(orderId.toString(), "HOLD_RELEASED");
+		});
+	}
+
+	@Test
+	void releasingAHoldWithNoOrderWritesOnlyTheHoldEvent() throws Exception {
+		Setup setup = newSetup();
+
+		release(setup.buyer, setup.hold.getId()).andExpect(status().isOk());
+
+		assertThat(eventsOfType(setup, "HOLD_RELEASED")).hasSize(1);
+		assertThat(eventsOfType(setup, "ORDER_CANCELLED")).isEmpty();
+	}
+
+	@Test
+	void releasingTwiceWritesOneEvent() throws Exception {
+		Setup setup = newSetup();
+
+		release(setup.buyer, setup.hold.getId()).andExpect(status().isOk());
+		release(setup.buyer, setup.hold.getId()).andExpect(status().isOk());
+
+		assertThat(eventsOfType(setup, "HOLD_RELEASED")).hasSize(1);
+	}
+
+	@Test
+	void aFailedEventWriteKeepsTheHoldAndItsOrder() throws Exception {
+		Setup setup = newSetup();
+		checkout(setup.buyer, setup.hold.getId(), "key-1").andExpect(status().isCreated());
+		doThrow(new DataAccessResourceFailureException("test failure")).when(outbox).save(any(OutboxEvent.class));
+
+		release(setup.buyer, setup.hold.getId()).andExpect(status().isInternalServerError());
+
+		// The event and the changes go together: no event means nothing changed.
+		assertThat(holds.findById(setup.hold.getId()).orElseThrow().getStatus()).isEqualTo(HoldStatus.ACTIVE);
+		assertThat(seats.findById(setup.seat.getId()).orElseThrow().getStatus()).isEqualTo(SeatStatus.HELD);
+		assertThat(orders.findByHoldId(setup.hold.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PENDING);
+		assertThat(eventsOfType(setup, "HOLD_RELEASED")).isEmpty();
+	}
+
+	@Test
 	void releasingTwiceChangesNothingTheSecondTime() throws Exception {
 		Setup setup = newSetup();
 		release(setup.buyer, setup.hold.getId()).andExpect(status().isOk());
@@ -296,6 +357,13 @@ class CheckoutAndReleaseTest {
 	}
 
 	// Helpers
+
+	/** The outbox events of this setup's tenant with one type. */
+	private List<OutboxEvent> eventsOfType(Setup setup, String type) {
+		return outbox.findAll().stream()
+				.filter(written -> written.getTenantId().equals(setup.tenant.getId()) && written.getEventType().equals(type))
+				.toList();
+	}
 
 	private ResultActions release(User user, UUID holdId) throws Exception {
 		return mockMvc.perform(post("/holds/" + holdId + "/release")

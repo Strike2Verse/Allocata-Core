@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -33,6 +35,8 @@ import com.allocata.core.hold.SeatHoldRepository;
 import com.allocata.core.order.Order;
 import com.allocata.core.order.OrderRepository;
 import com.allocata.core.order.OrderStatus;
+import com.allocata.core.outbox.OutboxEvent;
+import com.allocata.core.outbox.OutboxEventRepository;
 import com.allocata.core.seat.Seat;
 import com.allocata.core.seat.SeatRepository;
 import com.allocata.core.seat.SeatStatus;
@@ -103,6 +107,9 @@ class HoldExpiryTest {
 	@Autowired
 	private OrderRepository orders;
 
+	@Autowired
+	private OutboxEventRepository outbox;
+
 	@Test
 	void anOverdueHoldExpiresOnceAndFreesItsSeat() {
 		SeatHold hold = newHold(Instant.now().minus(1, ChronoUnit.MINUTES), HoldStatus.ACTIVE);
@@ -126,6 +133,42 @@ class HoldExpiryTest {
 		assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.CANCELLED);
 		assertThat(statusOf(hold)).isEqualTo(HoldStatus.EXPIRED);
 		assertThat(seatStatusOf(hold)).isEqualTo(SeatStatus.AVAILABLE);
+	}
+
+	@Test
+	void anExpiredHoldWritesOneHoldExpiredEventAndNoSecondOne() {
+		SeatHold hold = newHold(Instant.now().minus(1, ChronoUnit.MINUTES), HoldStatus.ACTIVE);
+
+		expiry.expire(hold.getId());
+		expiry.expire(hold.getId());
+
+		assertThat(outboxOf(hold)).singleElement().satisfies(written -> {
+			assertThat(written.getEventType()).isEqualTo("HOLD_EXPIRED");
+			assertThat(written.getAggregateId()).isEqualTo(hold.getId());
+			assertThat(written.getPayload()).contains(hold.getId().toString(), hold.getSeatId().toString());
+		});
+	}
+
+	@Test
+	void anExpiredHoldWithAPendingOrderWritesBothEvents() {
+		SeatHold hold = newHold(Instant.now().minus(1, ChronoUnit.MINUTES), HoldStatus.ACTIVE);
+		Order order = orders.save(new Order(hold.getTenantId(), hold.getUserId(), hold.getSeatId(), hold.getId(), 5000));
+
+		expiry.expire(hold.getId());
+
+		assertThat(outboxOf(hold)).extracting(OutboxEvent::getEventType)
+				.containsExactly("HOLD_EXPIRED", "ORDER_CANCELLED");
+		assertThat(outboxOf(hold).get(1).getAggregateId()).isEqualTo(order.getId());
+		assertThat(outboxOf(hold).get(1).getPayload()).contains(order.getId().toString(), "HOLD_EXPIRED");
+	}
+
+	@Test
+	void aHoldThatIsNotDueWritesNoEvent() {
+		SeatHold hold = newHold(Instant.now().plus(5, ChronoUnit.MINUTES), HoldStatus.ACTIVE);
+
+		expiry.expire(hold.getId());
+
+		assertThat(outboxOf(hold)).isEmpty();
 	}
 
 	@Test
@@ -214,6 +257,12 @@ class HoldExpiryTest {
 		SeatHold hold = new SeatHold(tenant.getId(), seat.getId(), buyer.getId(), expiresAt);
 		ReflectionTestUtils.setField(hold, "status", status);
 		return holds.save(hold);
+	}
+
+	/** The events of the hold's tenant, oldest first. */
+	private List<OutboxEvent> outboxOf(SeatHold hold) {
+		return outbox.findAll().stream().filter(written -> written.getTenantId().equals(hold.getTenantId()))
+				.sorted(Comparator.comparing(OutboxEvent::getCreatedAt)).toList();
 	}
 
 	private HoldStatus statusOf(SeatHold hold) {
