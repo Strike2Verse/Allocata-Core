@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.reset;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -11,8 +12,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,6 +57,7 @@ import com.allocata.core.order.OrderRepository;
 import com.allocata.core.order.OrderStatus;
 import com.allocata.core.outbox.OutboxEvent;
 import com.allocata.core.outbox.OutboxEventRepository;
+import com.allocata.core.outbox.OutboxStatus;
 import com.allocata.core.seat.Seat;
 import com.allocata.core.seat.SeatRepository;
 import com.allocata.core.seat.SeatStatus;
@@ -158,6 +167,85 @@ class CheckoutAndReleaseTest {
 		assertThat(JsonPath.<String>read(second, "$.data.id")).isEqualTo(JsonPath.<String>read(first, "$.data.id"));
 		// The database is shared by the tests of this class, so only the orders of this hold are counted.
 		assertThat(orders.findAll()).filteredOn(order -> order.getHoldId().equals(setup.hold.getId())).hasSize(1);
+	}
+
+	@Test
+	void checkoutWritesOneOrderCreatedEventWithIdsAndThePrice() throws Exception {
+		Setup setup = newSetup();
+
+		checkout(setup.buyer, setup.hold.getId(), "key-1").andExpect(status().isCreated());
+
+		UUID orderId = orders.findByHoldId(setup.hold.getId()).orElseThrow().getId();
+		assertThat(eventsOfType(setup, "ORDER_CREATED")).singleElement().satisfies(written -> {
+			assertThat(written.getAggregateId()).isEqualTo(orderId);
+			assertThat(written.getStatus()).isEqualTo(OutboxStatus.PENDING);
+			assertThat(written.getPayload()).contains(orderId.toString(), setup.hold.getId().toString(),
+					setup.seat.getId().toString(), setup.buyer.getId().toString(), "5000");
+			// Ids and the price only: nothing that names the buyer.
+			assertThat(written.getPayload()).doesNotContain(setup.buyer.getEmail());
+		});
+	}
+
+	@Test
+	void askingAgainForTheSameHoldWritesNoSecondEvent() throws Exception {
+		Setup setup = newSetup();
+
+		checkout(setup.buyer, setup.hold.getId(), "key-1").andExpect(status().isCreated());
+		checkout(setup.buyer, setup.hold.getId(), "key-2").andExpect(status().isCreated());
+
+		assertThat(eventsOfType(setup, "ORDER_CREATED")).hasSize(1);
+	}
+
+	@Test
+	void requestsSentTogetherForTheSameHoldWriteOneOrderAndOneEvent() throws Exception {
+		Setup setup = newSetup();
+		CountDownLatch go = new CountDownLatch(1);
+		List<Future<Integer>> futures = new ArrayList<>();
+		List<Integer> statuses = new ArrayList<>();
+		try (ExecutorService pool = Executors.newFixedThreadPool(4)) {
+			for (int i = 0; i < 4; i++) {
+				String key = "key-" + i;
+				futures.add(pool.submit(() -> {
+					assertThat(go.await(10, TimeUnit.SECONDS)).isTrue();
+					return checkout(setup.buyer, setup.hold.getId(), key).andReturn().getResponse().getStatus();
+				}));
+			}
+			go.countDown();
+			for (Future<Integer> future : futures) {
+				statuses.add(future.get(30, TimeUnit.SECONDS));
+			}
+		}
+
+		// The one that loses is rolled back before it writes an event, and gets the order that exists.
+		assertThat(statuses).containsOnly(201);
+		assertThat(orders.findAll()).filteredOn(order -> order.getHoldId().equals(setup.hold.getId())).hasSize(1);
+		assertThat(eventsOfType(setup, "ORDER_CREATED")).hasSize(1);
+	}
+
+	@Test
+	void aFailedEventWriteLeavesNoOrder() throws Exception {
+		Setup setup = newSetup();
+		doThrow(new DataAccessResourceFailureException("test failure")).when(outbox).save(any(OutboxEvent.class));
+
+		checkout(setup.buyer, setup.hold.getId(), "key-1").andExpect(status().isInternalServerError());
+
+		// The order and its event go together: no event means no order.
+		assertThat(orders.findByHoldId(setup.hold.getId())).isEmpty();
+		assertThat(eventsOfType(setup, "ORDER_CREATED")).isEmpty();
+
+		reset(outbox);
+		checkout(setup.buyer, setup.hold.getId(), "key-2").andExpect(status().isCreated());
+		assertThat(eventsOfType(setup, "ORDER_CREATED")).hasSize(1);
+	}
+
+	@Test
+	void theWholeFlowLeavesTheEventsInOrder() throws Exception {
+		Setup setup = newSetup();
+
+		checkout(setup.buyer, setup.hold.getId(), "key-1").andExpect(status().isCreated());
+		release(setup.buyer, setup.hold.getId()).andExpect(status().isOk());
+
+		assertThat(typesInOrder(setup)).containsExactly("HOLD_CREATED", "ORDER_CREATED", "HOLD_RELEASED", "ORDER_CANCELLED");
 	}
 
 	@Test
@@ -357,6 +445,12 @@ class CheckoutAndReleaseTest {
 	}
 
 	// Helpers
+
+	/** The event types of this setup's tenant, oldest first. */
+	private List<String> typesInOrder(Setup setup) {
+		return outbox.findAll().stream().filter(written -> written.getTenantId().equals(setup.tenant.getId()))
+				.sorted(Comparator.comparing(OutboxEvent::getCreatedAt)).map(OutboxEvent::getEventType).toList();
+	}
 
 	/** The outbox events of this setup's tenant with one type. */
 	private List<OutboxEvent> eventsOfType(Setup setup, String type) {
