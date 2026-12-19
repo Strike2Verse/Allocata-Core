@@ -2,6 +2,8 @@ package com.allocata.core.hold;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -14,6 +16,8 @@ import com.allocata.core.api.ErrorCode;
 import com.allocata.core.event.Event;
 import com.allocata.core.event.EventRepository;
 import com.allocata.core.event.EventStatus;
+import com.allocata.core.outbox.OutboxEventTypes;
+import com.allocata.core.outbox.OutboxWriter;
 import com.allocata.core.seat.Seat;
 import com.allocata.core.seat.SeatRepository;
 import com.allocata.core.seat.SeatStatus;
@@ -38,14 +42,16 @@ public class HoldService {
 	private final SeatRepository seats;
 	private final SeatHoldRepository holds;
 	private final SeatClaimer claimer;
+	private final OutboxWriter outbox;
 	private final TransactionTemplate transaction;
 
 	public HoldService(EventRepository eventRepository, SeatRepository seats, SeatHoldRepository holds, SeatClaimer claimer,
-			PlatformTransactionManager transactionManager) {
+			OutboxWriter outbox, PlatformTransactionManager transactionManager) {
 		this.eventRepository = eventRepository;
 		this.seats = seats;
 		this.holds = holds;
 		this.claimer = claimer;
+		this.outbox = outbox;
 		this.transaction = new TransactionTemplate(transactionManager);
 	}
 
@@ -84,7 +90,7 @@ public class HoldService {
 		}
 	}
 
-	/** Runs inside the transaction: both changes are saved, or neither. */
+	/** Runs inside the transaction: the seat, the hold and the HOLD_CREATED event are saved, or none of them. */
 	private SeatHold save(UUID tenantId, UUID eventId, UUID seatId, UUID buyerId) {
 		Event event = eventRepository.findByIdAndTenantId(eventId, tenantId).orElseThrow();
 		if (event.getStatus() != EventStatus.ON_SALE) {
@@ -95,7 +101,17 @@ public class HoldService {
 			throw new SeatTakenException();
 		}
 		seat.hold();
-		return holds.save(new SeatHold(tenantId, seatId, buyerId, Instant.now().plus(HOLD_TIME)));
+		SeatHold hold = holds.save(new SeatHold(tenantId, seatId, buyerId, Instant.now().plus(HOLD_TIME)));
+
+		// Ids and a time only, no personal data. A relay sends it later.
+		Map<String, Object> details = new LinkedHashMap<>();
+		details.put("hold_id", hold.getId());
+		details.put("seat_id", seatId);
+		details.put("event_id", eventId);
+		details.put("buyer_id", buyerId);
+		details.put("expires_at", hold.getExpiresAt());
+		outbox.add(tenantId, OutboxEventTypes.HOLD_CREATED, hold.getId(), details);
+		return hold;
 	}
 
 	private static ApiException seatTaken() {
