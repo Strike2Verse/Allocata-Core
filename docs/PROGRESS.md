@@ -20,7 +20,8 @@
 - Phase 18 complete
 - Phase 19 complete
 - Phase 20 complete
-- Next: Phase 21, step 1 (the outbox writer)
+- Phase 21 complete
+- Next: Phase 22 (not planned yet)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -209,11 +210,11 @@ Measure the real app, not only the tests: 1000 different buyers go for 5 seats a
 
 ## Phase 21: Writing events to the outbox
 Today a change is saved and nothing else knows about it. A crash between saving and telling someone (an email, the waitlist) would lose the news. The fix: write an event row into `outbox_events` in the same database transaction as the change, so both are saved or neither is. Phase 22 reads the rows and sends them; here we only write them. Events carry ids and times, no names, emails or other personal data.
-- [ ] The writer: a small service that saves one event (type, tenant, the id of the thing it is about, a JSON payload built from a map) and must run inside a transaction that is already open, so it cannot be used by accident outside one (`OutboxWriter`, `OutboxEventTypes`: `HOLD_CREATED`, `HOLD_EXPIRED`, `HOLD_RELEASED`, `ORDER_CREATED`, `ORDER_CANCELLED`). Test on a throwaway `postgres:16-alpine` container that the row is saved as PENDING with valid JSON, that calling it outside a transaction is refused, and that a rolled back transaction leaves no event (`OutboxWriterTest`)
-- [ ] A hold writes `HOLD_CREATED` (hold, seat, event, buyer and the time it ends) in the transaction that saves the hold. Test that one hold gives one event, that a refused or failed hold gives none, and that a repeated request with the same `Idempotency-Key` gives no second event
-- [ ] Ending a hold writes `HOLD_EXPIRED` or `HOLD_RELEASED`, and `ORDER_CANCELLED` when it cancels a PENDING order, in the same transaction as the change (`HoldEnding`, which expiry and release share). Test expiry and release, and that releasing twice writes one event
-- [ ] Checkout writes `ORDER_CREATED` in the transaction that saves the order, which needs a transaction now because the order was saved with one statement. Asking again for the same hold returns the same order and writes no second event. Test it, and test the whole flow (hold, checkout, release) leaves the expected events in order
-- [ ] Update this file and the README with what was built and any decisions
+- [x] The writer: a small service that saves one event (type, tenant, the id of the thing it is about, a JSON payload built from a map) and must run inside a transaction that is already open, so it cannot be used by accident outside one (`OutboxWriter`, `OutboxEventTypes`: `HOLD_CREATED`, `HOLD_EXPIRED`, `HOLD_RELEASED`, `ORDER_CREATED`, `ORDER_CANCELLED`). Test on a throwaway `postgres:16-alpine` container that the row is saved as PENDING with valid JSON, that calling it outside a transaction is refused, and that a rolled back transaction leaves no event (`OutboxWriterTest`)
+- [x] A hold writes `HOLD_CREATED` (hold, seat, event, buyer and the time it ends) in the transaction that saves the hold. Test that one hold gives one event, that a refused or failed hold gives none, and that a repeated request with the same `Idempotency-Key` gives no second event
+- [x] Ending a hold writes `HOLD_EXPIRED` or `HOLD_RELEASED`, and `ORDER_CANCELLED` when it cancels a PENDING order, in the same transaction as the change (`HoldEnding`, which expiry and release share). Test expiry and release, and that releasing twice writes one event
+- [x] Checkout writes `ORDER_CREATED` in the transaction that saves the order, which needs a transaction now because the order was saved with one statement. Asking again for the same hold returns the same order and writes no second event. Test it, and test the whole flow (hold, checkout, release) leaves the expected events in order
+- [x] Update this file and the README with what was built and any decisions (Phase 21 built: the outbox writer and five events written in the same transaction as their change; 245 tests pass in total; nothing sends the events yet; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -422,3 +423,22 @@ Today a change is saved and nothing else knows about it. A crash between saving 
 - The bench data is fake: one tenant, 1 admin and 1000 buyers on `example.com`, one fake password hashed once, one event
   on sale with 5 seats. It is made only with the `bench` profile on an empty database, so every run starts from a fresh
   stack. k6 runs from its Docker image; the steps are in `bench/README.md`.
+- Phase 21 writes events into `outbox_events` in the same database transaction as the change they describe, so both are
+  saved or neither is. `OutboxWriter` does it, and it refuses to run outside an open transaction (propagation MANDATORY),
+  so it cannot be used by accident in a way that loses that guarantee. Nothing sends the events yet; they stay PENDING
+  until the relay of Phase 22.
+- Five events are written: `HOLD_CREATED` when a hold is saved, `HOLD_EXPIRED` or `HOLD_RELEASED` when a hold ends, and
+  `ORDER_CREATED` at checkout and `ORDER_CANCELLED` when an unpaid order is cancelled by the end of its hold. Each
+  carries ids and times (and the price for an order), never names, emails or other personal data. The tests check that
+  the buyer's email is not in a payload.
+- Only changes that really happen write an event: a refused hold, an already ended hold, and a repeated checkout write
+  none, so the 995 refused requests of the speed test cost nothing extra.
+- A hold, an order or a release and its events go together. If writing an event fails, the hold, the order or the release
+  is rolled back too (and a failed hold gives its Redis claim back). The tests make the event write fail on purpose to
+  prove it.
+- Checkout now runs in a transaction, because it saves the order and its event. Of two requests for the same hold sent
+  together, the one that loses fails at the order save, before it writes an event, so there is one order and one event.
+- The events of one change are ordered by `created_at`, for example `HOLD_CREATED`, `ORDER_CREATED`, `HOLD_RELEASED`,
+  `ORDER_CANCELLED`. `ORDER_CANCELLED` also carries a `reason` naming the hold event that caused it.
+- Nothing deletes old events yet. The rows stay until the relay marks them SENT, and cleaning up old SENT rows can be
+  decided with the relay in Phase 22.
