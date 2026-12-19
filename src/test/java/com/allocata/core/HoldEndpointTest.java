@@ -48,6 +48,9 @@ import com.allocata.core.hold.HoldStatus;
 import com.allocata.core.hold.SeatHold;
 import com.allocata.core.hold.SeatHoldRepository;
 import com.allocata.core.idempotency.Idempotency;
+import com.allocata.core.outbox.OutboxEvent;
+import com.allocata.core.outbox.OutboxEventRepository;
+import com.allocata.core.outbox.OutboxStatus;
 import com.allocata.core.seat.Seat;
 import com.allocata.core.seat.SeatRepository;
 import com.allocata.core.seat.SeatStatus;
@@ -116,6 +119,10 @@ class HoldEndpointTest {
 	@MockitoSpyBean
 	private SeatHoldRepository holds;
 
+	// Same here: a test can make saving an outbox event fail.
+	@MockitoSpyBean
+	private OutboxEventRepository outbox;
+
 	@Test
 	void buyerHoldsAFreeSeat() throws Exception {
 		Tenant tenant = newTenant();
@@ -135,6 +142,80 @@ class HoldEndpointTest {
 				.get().extracting(SeatHold::getUserId).isEqualTo(buyer.getId());
 		assertThat(freeSeats(event)).isEmpty();
 		assertThat(holders(event)).containsExactly(buyer.getId().toString());
+	}
+
+	@Test
+	void aHoldWritesOneHoldCreatedEventWithIdsOnly() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		Seat seat = newSeat(event, "A1");
+		User buyer = newUser(tenant, UserRole.BUYER);
+		load();
+
+		hold(event, seat, buyer).andExpect(status().isCreated());
+
+		SeatHold saved = holdsOf(tenant).getFirst();
+		assertThat(outboxOf(tenant)).singleElement().satisfies(written -> {
+			assertThat(written.getEventType()).isEqualTo("HOLD_CREATED");
+			assertThat(written.getStatus()).isEqualTo(OutboxStatus.PENDING);
+			assertThat(written.getAggregateId()).isEqualTo(saved.getId());
+			assertThat((String) JsonPath.read(written.getPayload(), "$.hold_id")).isEqualTo(saved.getId().toString());
+			assertThat((String) JsonPath.read(written.getPayload(), "$.seat_id")).isEqualTo(seat.getId().toString());
+			assertThat((String) JsonPath.read(written.getPayload(), "$.event_id")).isEqualTo(event.getId().toString());
+			assertThat((String) JsonPath.read(written.getPayload(), "$.buyer_id")).isEqualTo(buyer.getId().toString());
+			assertThat((String) JsonPath.read(written.getPayload(), "$.expires_at")).isNotBlank();
+			// Ids and a time only: nothing that names the buyer.
+			assertThat(written.getPayload()).doesNotContain(buyer.getEmail());
+		});
+	}
+
+	@Test
+	void aRefusedHoldWritesNoEvent() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		Seat seat = newSeat(event, "A1");
+		load();
+		hold(event, seat, newUser(tenant, UserRole.BUYER)).andExpect(status().isCreated());
+
+		hold(event, seat, newUser(tenant, UserRole.BUYER)).andExpect(status().isUnprocessableContent());
+
+		assertThat(outboxOf(tenant)).hasSize(1);
+	}
+
+	@Test
+	void aFailedHoldSaveWritesNoEvent() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		Seat seat = newSeat(event, "A1");
+		load();
+		doThrow(new DataAccessResourceFailureException("test failure")).when(holds).save(any(SeatHold.class));
+
+		hold(event, seat, newUser(tenant, UserRole.BUYER)).andExpect(status().isInternalServerError());
+
+		assertThat(outboxOf(tenant)).isEmpty();
+	}
+
+	@Test
+	void aFailedEventWriteCancelsTheWholeHold() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		Seat seat = newSeat(event, "A1");
+		User buyer = newUser(tenant, UserRole.BUYER);
+		load();
+		doThrow(new DataAccessResourceFailureException("test failure")).when(outbox).save(any(OutboxEvent.class));
+
+		hold(event, seat, buyer).andExpect(status().isInternalServerError());
+
+		// The event and the hold go together: no event means no hold, no HELD seat, and the claim is undone.
+		assertThat(holdsOf(tenant)).isEmpty();
+		assertThat(outboxOf(tenant)).isEmpty();
+		assertThat(statusOf(seat)).isEqualTo(SeatStatus.AVAILABLE);
+		assertThat(freeSeats(event)).containsExactly(seat.getId().toString());
+		assertThat(holders(event)).isEmpty();
+
+		reset(outbox);
+		hold(event, seat, buyer).andExpect(status().isCreated());
+		assertThat(outboxOf(tenant)).hasSize(1);
 	}
 
 	@Test
@@ -338,6 +419,7 @@ class HoldEndpointTest {
 
 		assertThat(answers).containsOnly(answers.getFirst());
 		assertThat(holdsOf(tenant)).hasSize(1);
+		assertThat(outboxOf(tenant)).hasSize(1);
 		assertThat(holders(event)).containsExactly(buyer.getId().toString());
 	}
 
@@ -481,6 +563,10 @@ class HoldEndpointTest {
 			request.header("Idempotency-Key", key);
 		}
 		return mockMvc.perform(request);
+	}
+
+	private List<OutboxEvent> outboxOf(Tenant tenant) {
+		return outbox.findAll().stream().filter(written -> written.getTenantId().equals(tenant.getId())).toList();
 	}
 
 	private List<SeatHold> holdsOf(Tenant tenant) {
