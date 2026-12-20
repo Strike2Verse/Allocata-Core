@@ -68,6 +68,16 @@ public class OutboxEvent {
 		this.createdAt = Instant.now();
 	}
 
+	/** The event was sent. It will not be claimed again. */
+	public void markSent() {
+		this.status = OutboxStatus.SENT;
+	}
+
+	/** Sending failed. The event stays PENDING and is tried again later. */
+	public void recordFailedAttempt() {
+		this.attempts++;
+	}
+
 	public UUID getId() {
 		return id;
 	}
