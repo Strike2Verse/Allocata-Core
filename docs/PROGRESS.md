@@ -217,12 +217,12 @@ Today a change is saved and nothing else knows about it. A crash between saving 
 - [x] Update this file and the README with what was built and any decisions (Phase 21 built: the outbox writer and five events written in the same transaction as their change; 245 tests pass in total; nothing sends the events yet; decisions are listed under Decisions)
 
 ## Phase 22: The outbox relay
-Phase 21 writes events and nothing sends them. The relay is a background job that takes PENDING rows in small batches, hands them to a publisher and marks them SENT. Two relays running together must never take the same row, so the rows are claimed with `FOR UPDATE SKIP LOCKED`. The real broker is Phase 23; here the publisher only logs. Retries, backoff and the FAILED state are Phase 24. Rows carry ids and times only, no personal data.
-- [ ] Claim query: select the oldest PENDING rows with `FOR UPDATE SKIP LOCKED` and a limit, so a row locked by one relay is skipped by the other. Test that two open transactions get different rows
-- [ ] Publisher interface (`OutboxPublisher`) with a logging version that only writes the event type and ids to the log. Phase 23 swaps in RabbitMQ without changing the relay
-- [ ] The relay: in one transaction it claims a batch, publishes each event and marks it SENT. A crash rolls the transaction back and the rows stay PENDING. If a publish fails, `attempts` goes up by one and the row stays PENDING. Test that PENDING becomes SENT and that a failing publish keeps the row PENDING
-- [ ] Run the relay on a schedule like the hold expiry sweep, with the delay and the batch size in settings
-- [ ] Test that two relays at the same moment never take the same row: every event is published exactly once
+Today events are saved and they stay PENDING, because nothing sends them. A relay is a background job that takes the PENDING events and sends them, so two relays running together must never send the same event twice. Here the relay only logs what it would send; the real broker comes in Phase 23.
+- [ ] The claim query: take the oldest PENDING events, up to a limit, and lock them until the transaction ends. A row another transaction already holds is skipped, not waited for (`OutboxEventRepository.claimPending`, using `FOR UPDATE SKIP LOCKED`). Test on a throwaway `postgres:16-alpine` container that the oldest events come first up to the limit, that a second open transaction gets other rows, and that the rows are free again when a transaction ends (`OutboxClaimTest`)
+- [ ] The publisher: a small interface the relay calls for each event, with a version that only logs the event type and ids, so the real broker can be swapped in later without changing the relay (`OutboxPublisher`, `LoggingOutboxPublisher`). Test that it logs the type and ids and nothing else
+- [ ] The relay: in one transaction it claims a batch, publishes each event and marks it SENT (`OutboxRelay`). A crash rolls the transaction back and the rows stay PENDING. If a publish fails, `attempts` goes up by one and the row stays PENDING. Test that PENDING becomes SENT, and that a failing publish keeps the row PENDING with one more attempt (`OutboxRelayTest`)
+- [ ] Run the relay on a schedule like the hold expiry sweep, with the delay and the batch size in settings (`OutboxRelayJob`). Test that the job sends pending events without being called by hand
+- [ ] Two relays at the same moment never take the same row. Test that every event is published exactly once (`OutboxRelayRaceTest`)
 - [ ] Update this file and the README with what was built and any decisions
 
 ## Decisions
