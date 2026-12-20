@@ -21,7 +21,7 @@
 - Phase 19 complete
 - Phase 20 complete
 - Phase 21 complete
-- Next: Phase 22 (not planned yet)
+- Next: Phase 22, step 1 (the claim query with SKIP LOCKED)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -215,6 +215,15 @@ Today a change is saved and nothing else knows about it. A crash between saving 
 - [x] Ending a hold writes `HOLD_EXPIRED` or `HOLD_RELEASED`, and `ORDER_CANCELLED` when it cancels a PENDING order, in the same transaction as the change (`HoldEnding`, which expiry and release share). Test expiry and release, and that releasing twice writes one event
 - [x] Checkout writes `ORDER_CREATED` in the transaction that saves the order, which needs a transaction now because the order was saved with one statement. Asking again for the same hold returns the same order and writes no second event. Test it, and test the whole flow (hold, checkout, release) leaves the expected events in order
 - [x] Update this file and the README with what was built and any decisions (Phase 21 built: the outbox writer and five events written in the same transaction as their change; 245 tests pass in total; nothing sends the events yet; decisions are listed under Decisions)
+
+## Phase 22: The outbox relay
+Phase 21 writes events and nothing sends them. The relay is a background job that takes PENDING rows in small batches, hands them to a publisher and marks them SENT. Two relays running together must never take the same row, so the rows are claimed with `FOR UPDATE SKIP LOCKED`. The real broker is Phase 23; here the publisher only logs. Retries, backoff and the FAILED state are Phase 24. Rows carry ids and times only, no personal data.
+- [ ] Claim query: select the oldest PENDING rows with `FOR UPDATE SKIP LOCKED` and a limit, so a row locked by one relay is skipped by the other. Test that two open transactions get different rows
+- [ ] Publisher interface (`OutboxPublisher`) with a logging version that only writes the event type and ids to the log. Phase 23 swaps in RabbitMQ without changing the relay
+- [ ] The relay: in one transaction it claims a batch, publishes each event and marks it SENT. A crash rolls the transaction back and the rows stay PENDING. If a publish fails, `attempts` goes up by one and the row stays PENDING. Test that PENDING becomes SENT and that a failing publish keeps the row PENDING
+- [ ] Run the relay on a schedule like the hold expiry sweep, with the delay and the batch size in settings
+- [ ] Test that two relays at the same moment never take the same row: every event is published exactly once
+- [ ] Update this file and the README with what was built and any decisions
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
