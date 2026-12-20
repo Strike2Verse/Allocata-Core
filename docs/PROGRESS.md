@@ -21,7 +21,8 @@
 - Phase 19 complete
 - Phase 20 complete
 - Phase 21 complete
-- Next: Phase 22, step 1 (the claim query with SKIP LOCKED)
+- Phase 22 complete
+- Next: Phase 23 (not planned yet)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -218,12 +219,12 @@ Today a change is saved and nothing else knows about it. A crash between saving 
 
 ## Phase 22: The outbox relay
 Today events are saved and they stay PENDING, because nothing sends them. A relay is a background job that takes the PENDING events and sends them, so two relays running together must never send the same event twice. Here the relay only logs what it would send; the real broker comes in Phase 23.
-- [ ] The claim query: take the oldest PENDING events, up to a limit, and lock them until the transaction ends. A row another transaction already holds is skipped, not waited for (`OutboxEventRepository.claimPending`, using `FOR UPDATE SKIP LOCKED`). Test on a throwaway `postgres:16-alpine` container that the oldest events come first up to the limit, that a second open transaction gets other rows, and that the rows are free again when a transaction ends (`OutboxClaimTest`)
-- [ ] The publisher: a small interface the relay calls for each event, with a version that only logs the event type and ids, so the real broker can be swapped in later without changing the relay (`OutboxPublisher`, `LoggingOutboxPublisher`). Test that it logs the type and ids and nothing else
-- [ ] The relay: in one transaction it claims a batch, publishes each event and marks it SENT (`OutboxRelay`). A crash rolls the transaction back and the rows stay PENDING. If a publish fails, `attempts` goes up by one and the row stays PENDING. Test that PENDING becomes SENT, and that a failing publish keeps the row PENDING with one more attempt (`OutboxRelayTest`)
-- [ ] Run the relay on a schedule like the hold expiry sweep, with the delay and the batch size in settings (`OutboxRelayJob`). Test that the job sends pending events without being called by hand
-- [ ] Two relays at the same moment never take the same row. Test that every event is published exactly once (`OutboxRelayRaceTest`)
-- [ ] Update this file and the README with what was built and any decisions
+- [x] The claim query: take the oldest PENDING events, up to a limit, and lock them until the transaction ends. A row another transaction already holds is skipped, not waited for (`OutboxEventRepository.claimPending`, using `FOR UPDATE SKIP LOCKED`). Test on a throwaway `postgres:16-alpine` container that the oldest events come first up to the limit, that a second open transaction gets other rows, and that the rows are free again when a transaction ends (`OutboxClaimTest`)
+- [x] The publisher: a small interface the relay calls for each event, with a version that only logs the event type and ids, so the real broker can be swapped in later without changing the relay (`OutboxPublisher`, `LoggingOutboxPublisher`). Test that it logs the type and ids and nothing else
+- [x] The relay: in one transaction it claims a batch, publishes each event and marks it SENT (`OutboxRelay`). A crash rolls the transaction back and the rows stay PENDING. If a publish fails, `attempts` goes up by one and the row stays PENDING. Test that PENDING becomes SENT, and that a failing publish keeps the row PENDING with one more attempt (`OutboxRelayTest`)
+- [x] Run the relay on a schedule like the hold expiry sweep, with the delay and the batch size in settings (`OutboxRelayJob`). Test that the job sends pending events without being called by hand
+- [x] Two relays at the same moment never take the same row. Test that every event is published exactly once (`OutboxRelayRaceTest`)
+- [x] Update this file and the README with what was built and any decisions (Phase 22 built: a relay that sends the PENDING outbox events in batches, marks them SENT, and runs every 5 seconds; two relays never take the same row; 255 tests pass in total; the publisher only logs, so nothing leaves the app yet; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -451,3 +452,19 @@ Today events are saved and they stay PENDING, because nothing sends them. A rela
   `ORDER_CANCELLED`. `ORDER_CANCELLED` also carries a `reason` naming the hold event that caused it.
 - Nothing deletes old events yet. The rows stay until the relay marks them SENT, and cleaning up old SENT rows can be
   decided with the relay in Phase 22.
+- Phase 22 sends the PENDING outbox events with a relay. `OutboxRelay.relayBatch` claims the oldest PENDING rows with
+  `FOR UPDATE SKIP LOCKED`, gives each to the publisher and marks it SENT, all in one transaction. A row that another relay
+  holds is skipped, not waited for, so two relays never take the same event. The race test runs four relays at once on a
+  slow publisher and checks that each of 20 events is published exactly once.
+- `OutboxPublisher` is the only thing the relay knows about where an event goes. For now `LoggingOutboxPublisher` writes
+  the event type and the ids to the log, never the payload, and nothing leaves the app. The RabbitMQ publisher of Phase 23
+  takes its place, and the logging one must then step aside so there is only one publisher.
+- An event can be sent twice. If the app stops after the publisher took an event but before the transaction commits, the
+  rows stay PENDING and are sent again. Nothing is lost, and whoever receives events must cope with a repeat (Phase 24).
+- A publish that fails does not stop the batch: the event stays PENDING and its `attempts` goes up by one. There is no
+  waiting between tries and no limit yet, so a failing event is tried again on every run. The FAILED status, backoff and
+  the dead-letter queue are Phase 24.
+- The job runs every 5 seconds (`allocata.outbox.relay-delay`) and keeps taking batches of 100 (`allocata.outbox.batch-size`)
+  until one comes back not full. The test settings set the delay to 1h, so the job cannot mark events SENT while other
+  tests still expect them PENDING; `OutboxRelayJobTest` sets its own short delay.
+- Nothing deletes old events yet. SENT rows stay in `outbox_events`; cleaning them up is left for later.

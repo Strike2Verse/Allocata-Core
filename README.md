@@ -169,7 +169,7 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 21 (outbox events) is complete. Built and
+**Current phase:** Phase 22 (outbox relay) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database
@@ -190,10 +190,11 @@ tested so far:
 - checkout (`POST /orders`) turns a hold into a pending order, and `POST /holds/{id}/release` gives a hold back; an expired hold cancels its order
 - a rate limit per IP address (100 requests a minute, 10 login attempts a minute), counted in Redis, that lets requests through if Redis fails
 - a k6 speed test: 1000 buyers go for 5 seats at once, and exactly 5 get one in every run. The speed target (hold p95 under 150 ms) is not reached on a 2-core laptop; the best run is 378 ms, and all runs are in [docs/benchmarks](docs/benchmarks/contention-burst.md)
-- an outbox: every hold, hold ending and order writes an event in the same database transaction as the change, so news of a change cannot be lost; nothing sends the events yet
+- an outbox: every hold, hold ending and order writes an event in the same database transaction as the change, so news of a change cannot be lost
+- an outbox relay that sends the waiting events in batches every 5 seconds, so two relays never take the same event; for now it only logs them, and nothing leaves the app
 - GitHub Actions running the tests on pull requests, and on `main` when `pom.xml` changes
 
-Payments and sending the outbox events are not built yet.
+Payments and the real message broker (RabbitMQ) are not built yet.
 
 The full checklist, the current step and the decisions made along the way
 live in [docs/PROGRESS.md](docs/PROGRESS.md).
