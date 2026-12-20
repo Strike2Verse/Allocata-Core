@@ -22,7 +22,7 @@
 - Phase 20 complete
 - Phase 21 complete
 - Phase 22 complete
-- Next: Phase 23 (not planned yet)
+- Next: Phase 23, step 1 (the exchange and the queue)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -225,6 +225,14 @@ Today events are saved and they stay PENDING, because nothing sends them. A rela
 - [x] Run the relay on a schedule like the hold expiry sweep, with the delay and the batch size in settings (`OutboxRelayJob`). Test that the job sends pending events without being called by hand
 - [x] Two relays at the same moment never take the same row. Test that every event is published exactly once (`OutboxRelayRaceTest`)
 - [x] Update this file and the README with what was built and any decisions (Phase 22 built: a relay that sends the PENDING outbox events in batches, marks them SENT, and runs every 5 seconds; two relays never take the same row; 255 tests pass in total; the publisher only logs, so nothing leaves the app yet; decisions are listed under Decisions)
+
+## Phase 23: RabbitMQ publish and consume
+Today the relay only logs the events, so nothing leaves the app. Now the relay publishes each event to RabbitMQ, and a consumer reads it from a queue. The consumer only logs for now; retries and the dead-letter queue come in Phase 24.
+- [ ] The exchange and the queue: one durable topic exchange `allocata.events` and one durable queue `allocata.events.queue` that gets every event (`RabbitTopologyConfig`). Test on a throwaway `rabbitmq:4-alpine` container that both exist and are bound together (`RabbitTopologyTest`)
+- [ ] The publisher: it sends the outbox payload as the message body, with the event type as the routing key (`hold.created`) and the event id, type and tenant id as headers, and waits for RabbitMQ to confirm it saved the message. If there is no confirm it throws, so the relay leaves the event PENDING (`RabbitOutboxPublisher`). A setting `allocata.outbox.publisher` picks `rabbit` (the default) or `logging`, so only one publisher is active. Test that a message arrives with the right body, key and headers, and that a failed send throws (`RabbitOutboxPublisherTest`)
+- [ ] The consumer: it listens on the queue and logs the event type and ids, never the payload (`OutboxEventConsumer`). A message it cannot handle is logged and dropped, not put back again and again, because retries are Phase 24. Test that it receives a message and that a bad message does not come back
+- [ ] The whole trip: a hold is created, the relay sends its event, and the consumer gets it with the same ids, on Postgres, Redis and RabbitMQ containers. The test settings use the logging publisher, so the older tests need no broker, and this test turns RabbitMQ on (`EventRoundTripTest`)
+- [ ] Update this file and the README with what was built and any decisions
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
