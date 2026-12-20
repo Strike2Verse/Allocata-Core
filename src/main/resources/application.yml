@@ -44,6 +44,10 @@ allocata:
   holds:
     # How long the expiry sweep waits between two runs.
     sweep-delay: 5s
+  outbox:
+    # How long the relay waits between two runs, and how many events one batch takes.
+    relay-delay: 5s
+    batch-size: 100
   rate-limit:
     # Requests one IP address may make in the window, and login attempts, which have a lower limit.
     requests: ${RATE_LIMIT_REQUESTS:100}
