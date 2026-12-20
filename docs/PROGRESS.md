@@ -22,7 +22,8 @@
 - Phase 20 complete
 - Phase 21 complete
 - Phase 22 complete
-- Next: Phase 23, step 1 (the exchange and the queue)
+- Phase 23 complete
+- Next: Phase 24 (not planned yet)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -228,11 +229,11 @@ Today events are saved and they stay PENDING, because nothing sends them. A rela
 
 ## Phase 23: RabbitMQ publish and consume
 Today the relay only logs the events, so nothing leaves the app. Now the relay publishes each event to RabbitMQ, and a consumer reads it from a queue. The consumer only logs for now; retries and the dead-letter queue come in Phase 24.
-- [ ] The exchange and the queue: one durable topic exchange `allocata.events` and one durable queue `allocata.events.queue` that gets every event (`RabbitTopologyConfig`). Test on a throwaway `rabbitmq:4-alpine` container that both exist and are bound together (`RabbitTopologyTest`)
-- [ ] The publisher: it sends the outbox payload as the message body, with the event type as the routing key (`hold.created`) and the event id, type and tenant id as headers, and waits for RabbitMQ to confirm it saved the message. If there is no confirm it throws, so the relay leaves the event PENDING (`RabbitOutboxPublisher`). A setting `allocata.outbox.publisher` picks `rabbit` (the default) or `logging`, so only one publisher is active. Test that a message arrives with the right body, key and headers, and that a failed send throws (`RabbitOutboxPublisherTest`)
-- [ ] The consumer: it listens on the queue and logs the event type and ids, never the payload (`OutboxEventConsumer`). A message it cannot handle is logged and dropped, not put back again and again, because retries are Phase 24. Test that it receives a message and that a bad message does not come back
-- [ ] The whole trip: a hold is created, the relay sends its event, and the consumer gets it with the same ids, on Postgres, Redis and RabbitMQ containers. The test settings use the logging publisher, so the older tests need no broker, and this test turns RabbitMQ on (`EventRoundTripTest`)
-- [ ] Update this file and the README with what was built and any decisions
+- [x] The exchange and the queue: one durable topic exchange `allocata.events` and one durable queue `allocata.events.queue` that gets every event (`RabbitTopologyConfig`). Test on a throwaway `rabbitmq:4-alpine` container that both exist and are bound together (`RabbitTopologyTest`)
+- [x] The publisher: it sends the outbox payload as the message body, with the event type as the routing key (`hold.created`) and the event id, type and tenant id as headers, and waits for RabbitMQ to confirm it saved the message. If there is no confirm it throws, so the relay leaves the event PENDING (`RabbitOutboxPublisher`). A setting `allocata.outbox.publisher` picks `rabbit` (the default) or `logging`, so only one publisher is active. Test that a message arrives with the right body, key and headers, and that a failed send throws (`RabbitOutboxPublisherTest`)
+- [x] The consumer: it listens on the queue and logs the event type and ids, never the payload (`OutboxEventConsumer`). A message it cannot handle is logged and dropped, not put back again and again, because retries are Phase 24. Test that it receives a message and that a bad message does not come back
+- [x] The whole trip: a hold is created, the relay sends its event, and the consumer gets it with the same ids, on Postgres, Redis and RabbitMQ containers. The test settings use the logging publisher, so the older tests need no broker, and this test turns RabbitMQ on (`EventRoundTripTest`)
+- [x] Update this file and the README with what was built and any decisions (Phase 23 built: the exchange and the queue, a publisher that sends outbox events to RabbitMQ and waits for its confirm, a consumer that logs them, and a test of the whole trip; 267 tests pass in total; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -476,3 +477,25 @@ Today the relay only logs the events, so nothing leaves the app. Now the relay p
   until one comes back not full. The test settings set the delay to 1h, so the job cannot mark events SENT while other
   tests still expect them PENDING; `OutboxRelayJobTest` sets its own short delay.
 - Nothing deletes old events yet. SENT rows stay in `outbox_events`; cleaning them up is left for later.
+- Phase 23 sends the events to RabbitMQ. `RabbitTopologyConfig` declares one durable topic exchange `allocata.events` and
+  one durable queue `allocata.events.queue`, bound with the key `#`, so the queue gets every event. Spring declares them
+  when it first connects. One queue for all events is enough for now; a queue for the email or the waitlist can be added
+  with its consumer, taking only the keys it needs.
+- `RabbitOutboxPublisher` sends the payload as the body, with the event type as the routing key (`HOLD_CREATED` becomes
+  `hold.created`) and the event id, type and tenant id as headers, never anything personal. The message is persistent.
+  It waits up to 5 seconds (`allocata.outbox.confirm-timeout`) for RabbitMQ to confirm it saved the message. Without a
+  confirm, or if RabbitMQ cannot be reached, it throws, so the relay leaves the event PENDING.
+- The tests prove the throw with an unreachable RabbitMQ. A real refusal by a healthy RabbitMQ is not tested, because it
+  is hard to cause. A message sent while the queue or its binding is missing would be confirmed and then dropped, because
+  the "mandatory" flag is off; Spring declares both on every connection, so it needs someone to delete them.
+- `allocata.outbox.publisher` picks the publisher: `rabbit` (the default) or `logging`. Only one is active, which settles
+  the clash noted in Phase 22. The test settings use `logging`, so the older tests need no broker.
+- `OutboxEventConsumer` listens on the queue and logs the event type and the ids, never the body. A message with no event
+  type is rejected and not put back, and `default-requeue-rejected` is off, so any failing message is dropped and logged
+  instead of coming back again and again. This is a stop-gap: Phase 24 sends such messages to a dead-letter queue.
+  `allocata.queue.consumer-enabled` turns the consumer off, which the test settings do, so older tests do not read the
+  queue of a local RabbitMQ.
+- Delivery is at least once, so an event can arrive twice (see the Phase 22 decisions). The consumer only logs, so a repeat
+  does no harm yet; making real consumers safe against repeats is Phase 24.
+- `EventRoundTripTest` runs the whole trip on PostgreSQL, Redis and RabbitMQ containers: a hold writes its event, the relay
+  job sends it, the consumer receives it with the same ids, and the row ends SENT.
