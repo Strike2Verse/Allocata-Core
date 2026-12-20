@@ -37,6 +37,11 @@ spring:
     publisher-confirm-type: simple
     username: ${RABBITMQ_DEFAULT_USER}
     password: ${RABBITMQ_DEFAULT_PASS}
+    listener:
+      simple:
+        # A message that fails is not put back in the queue, or it would come back again and again.
+        # Retries and a dead-letter queue are added later.
+        default-requeue-rejected: false
 
 allocata:
   jwt:
@@ -54,6 +59,9 @@ allocata:
     publisher: rabbit
     # How long the publisher waits for RabbitMQ to confirm a message before it gives up.
     confirm-timeout: 5s
+  queue:
+    # Turns the consumer of the events queue on or off.
+    consumer-enabled: true
   rate-limit:
     # Requests one IP address may make in the window, and login attempts, which have a lower limit.
     requests: ${RATE_LIMIT_REQUESTS:100}
