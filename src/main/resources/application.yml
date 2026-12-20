@@ -33,6 +33,8 @@ spring:
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
+    # Lets the publisher wait until RabbitMQ says it has saved a message.
+    publisher-confirm-type: simple
     username: ${RABBITMQ_DEFAULT_USER}
     password: ${RABBITMQ_DEFAULT_PASS}
 
@@ -48,6 +50,10 @@ allocata:
     # How long the relay waits between two runs, and how many events one batch takes.
     relay-delay: 5s
     batch-size: 100
+    # Where the relay sends events: rabbit (RabbitMQ) or logging (only a log line).
+    publisher: rabbit
+    # How long the publisher waits for RabbitMQ to confirm a message before it gives up.
+    confirm-timeout: 5s
   rate-limit:
     # Requests one IP address may make in the window, and login attempts, which have a lower limit.
     requests: ${RATE_LIMIT_REQUESTS:100}
