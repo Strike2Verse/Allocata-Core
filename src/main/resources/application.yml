@@ -40,8 +40,15 @@ spring:
     listener:
       simple:
         # A message that fails is not put back in the queue, or it would come back again and again.
-        # Retries and a dead-letter queue are added later.
         default-requeue-rejected: false
+        retry:
+          # A failed message is tried again inside the consumer, waiting longer each time:
+          # 1 s, 2 s, 4 s, 8 s. That makes 5 tries in all: the first one and 4 retries.
+          enabled: true
+          max-retries: 4
+          initial-interval: 1s
+          multiplier: 2
+          max-interval: 30s
 
 allocata:
   jwt:
