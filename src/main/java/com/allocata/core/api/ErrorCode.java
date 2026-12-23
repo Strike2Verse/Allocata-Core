@@ -18,6 +18,7 @@ public enum ErrorCode {
 	INVALID_STATE_TRANSITION(HttpStatus.CONFLICT, "This change is not allowed in the current status"),
 	HOLD_EXPIRED(HttpStatus.GONE, "The seat hold has expired"),
 	SEATS_SOLD_OUT(HttpStatus.UNPROCESSABLE_CONTENT, "No seats are left"),
+	SEATS_AVAILABLE(HttpStatus.CONFLICT, "A seat is available, hold it instead of waiting"),
 	RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many requests, try again later"),
 	INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong");
 
