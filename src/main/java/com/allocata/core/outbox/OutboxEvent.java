@@ -53,6 +53,10 @@ public class OutboxEvent {
 	@Column(nullable = false, updatable = false, columnDefinition = "timestamptz")
 	private Instant createdAt;
 
+	/** The relay does not try this event before this time. A failed attempt moves it later. */
+	@Column(nullable = false, columnDefinition = "timestamptz")
+	private Instant nextAttemptAt;
+
 	/** For JPA only. */
 	protected OutboxEvent() {
 	}
@@ -66,6 +70,7 @@ public class OutboxEvent {
 		this.status = OutboxStatus.PENDING;
 		this.attempts = 0;
 		this.createdAt = Instant.now();
+		this.nextAttemptAt = this.createdAt;
 	}
 
 	/** The event was sent. It will not be claimed again. */
@@ -73,9 +78,15 @@ public class OutboxEvent {
 		this.status = OutboxStatus.SENT;
 	}
 
-	/** Sending failed. The event stays PENDING and is tried again later. */
-	public void recordFailedAttempt() {
+	/** Sending failed. The event stays PENDING and is tried again at the given time. */
+	public void recordFailedAttempt(Instant nextAttemptAt) {
 		this.attempts++;
+		this.nextAttemptAt = nextAttemptAt;
+	}
+
+	/** Sending failed too often. The event is given up on and is not claimed again. */
+	public void markFailed() {
+		this.status = OutboxStatus.FAILED;
 	}
 
 	public UUID getId() {
@@ -108,5 +119,9 @@ public class OutboxEvent {
 
 	public Instant getCreatedAt() {
 		return createdAt;
+	}
+
+	public Instant getNextAttemptAt() {
+		return nextAttemptAt;
 	}
 }
