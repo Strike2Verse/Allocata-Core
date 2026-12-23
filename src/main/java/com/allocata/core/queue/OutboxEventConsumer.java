@@ -2,6 +2,8 @@ package com.allocata.core.queue;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import java.nio.charset.StandardCharsets;
+
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
@@ -10,19 +12,26 @@ import org.springframework.stereotype.Component;
 import com.allocata.core.outbox.RabbitOutboxPublisher;
 
 /**
- * Reads the events that the relay sent to RabbitMQ. For now it only logs the event type and the
- * ids, never the body. Later consumers (an email, the waitlist) will do real work here.
+ * Reads the events that the relay sent to RabbitMQ, logs the event type and the ids (never the
+ * body) and gives the event to the {@link OutboxEventHandler}, which does the work.
  *
- * <p>A message without an event type is rejected and is not put back in the queue, because it
- * would fail the same way every time. Retries and a dead-letter queue come later.
+ * <p>If the handler fails, the message is tried again, waiting longer each time (see the retry
+ * settings in application.yml). A message without an event type is rejected at once and is not
+ * tried again, because it would fail the same way every time.
  *
- * <p>An event can arrive more than once, because the relay sends at least once. Real consumers
+ * <p>An event can arrive more than once, because the relay sends at least once. Real handlers
  * will have to cope with that.
  */
 @Component
 public class OutboxEventConsumer {
 
 	private static final Logger log = LoggerFactory.getLogger(OutboxEventConsumer.class);
+
+	private final OutboxEventHandler handler;
+
+	public OutboxEventConsumer(OutboxEventHandler handler) {
+		this.handler = handler;
+	}
 
 	/** Can be turned off with {@code allocata.queue.consumer-enabled}, which the tests do. */
 	@RabbitListener(queues = RabbitTopologyConfig.QUEUE, autoStartup = "${allocata.queue.consumer-enabled:true}")
@@ -33,8 +42,15 @@ public class OutboxEventConsumer {
 					message.getMessageProperties().getReceivedRoutingKey());
 			throw new AmqpRejectAndDontRequeueException("The message has no event type");
 		}
-		log.info("Received event {} id={} tenant={}", type,
-				message.getMessageProperties().getHeader(RabbitOutboxPublisher.EVENT_ID_HEADER),
-				message.getMessageProperties().getHeader(RabbitOutboxPublisher.TENANT_ID_HEADER));
+		String eventId = header(message, RabbitOutboxPublisher.EVENT_ID_HEADER);
+		String tenantId = header(message, RabbitOutboxPublisher.TENANT_ID_HEADER);
+		log.info("Received event {} id={} tenant={}", type, eventId, tenantId);
+		handler.handle(new ReceivedEvent(type.toString(), eventId, tenantId,
+				new String(message.getBody(), StandardCharsets.UTF_8)));
+	}
+
+	private static String header(Message message, String name) {
+		Object value = message.getMessageProperties().getHeader(name);
+		return value == null ? null : value.toString();
 	}
 }

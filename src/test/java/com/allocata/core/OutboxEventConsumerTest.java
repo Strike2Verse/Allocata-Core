@@ -29,6 +29,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import com.allocata.core.outbox.OutboxEvent;
 import com.allocata.core.outbox.OutboxEventTypes;
 import com.allocata.core.outbox.RabbitOutboxPublisher;
+import com.allocata.core.queue.ConsumerRetryConfig;
+import com.allocata.core.queue.LoggingOutboxEventHandler;
 import com.allocata.core.queue.OutboxEventConsumer;
 import com.allocata.core.queue.RabbitTopologyConfig;
 
@@ -42,8 +44,8 @@ import ch.qos.logback.core.read.ListAppender;
  * does not come back. Only the RabbitMQ setup is loaded, with no database. All data here is fake.
  */
 @SpringBootTest(classes = { RabbitAutoConfiguration.class, RabbitTopologyConfig.class, RabbitOutboxPublisher.class,
-		OutboxEventConsumer.class }, properties = { "allocata.outbox.publisher=rabbit",
-		"allocata.queue.consumer-enabled=true" })
+		OutboxEventConsumer.class, LoggingOutboxEventHandler.class, ConsumerRetryConfig.class },
+		properties = { "allocata.outbox.publisher=rabbit", "allocata.queue.consumer-enabled=true" })
 @Testcontainers
 class OutboxEventConsumerTest {
 
