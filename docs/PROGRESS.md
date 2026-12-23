@@ -26,7 +26,7 @@
 - Phase 24 complete
 - Phase 25 complete
 - Phase 26 complete
-- Next: Phase 27, to be planned
+- Next: Phase 27, step 1 (holding the freed seat for the promoted buyer)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -262,6 +262,14 @@ Today buyers can join the waitlist, but nobody ever leaves it. Now, when a hold 
 - [x] Showing the promotion: `GET /events/{eventId}/waitlist/me` answers 200 with the status PROMOTED and no place for a promoted buyer, so they can see the good news. A buyer who never joined or was cancelled is still 404. This changes the Phase 25 rule that a promoted buyer gets 404. Test the promoted, cancelled and never joined cases (`WaitlistEndpointTest`)
 - [x] The whole trip: a hold is released, the relay sends the event, the consumer receives it, and the first buyer in line is PROMOTED, on Postgres, Redis and RabbitMQ containers (`WaitlistPromotionRoundTripTest`)
 - [x] Update this file and the README with what was built and any decisions (Phase 26 built: when a hold ends, the buyer who waited longest is promoted, through the outbox, RabbitMQ and the consumer, and sees PROMOTED on the place endpoint; 322 tests pass in total; decisions are listed under Decisions)
+
+## Phase 27: The claim window
+Today a promoted buyer only gets a status, and anyone can still take the free seat. Now the freed seat is held for the promoted buyer for a time, the claim window, and if they do not take it the seat passes to the next buyer in line. The window is a setting, 48 hours by default and a few seconds in tests. It reuses the seat hold and its expiry, so there is no delayed message in RabbitMQ.
+- [ ] Holding the seat for the promoted buyer: when a hold ends, `WaitlistPromotionHandler` takes the freed `seat_id` from the event and creates a hold on it for the promoted buyer that lasts the claim window (`allocata.waitlist.claim-window`). `HoldService` gets a way to hold for a given length. The `WAITLIST_PROMOTED` event also carries `seat_id`, `hold_id` and `expires_at`. If someone else has already taken the seat, nobody is promoted and the line stays as it is. Test that the promoted buyer holds the seat until the end of the window and that a taken seat promotes nobody (`WaitlistClaimWindowTest`)
+- [ ] Showing the hold: `GET /events/{eventId}/waitlist/me` shows `hold_id` and `expires_at` for a PROMOTED buyer, so they can check out with the existing `POST /orders`. Test it (`WaitlistEndpointTest`)
+- [ ] Passing it on: when the hold of a promoted buyer ends, by expiring or by being released, their entry becomes EXPIRED (migration `V20`) and the seat goes to the next buyer. Test with a short window that buyers 1, 2 and 3 are promoted one after another and that an EXPIRED buyer is not in the line (`WaitlistCascadeTest`)
+- [ ] The whole trip with a short window: a promoted buyer lets the window pass, the next buyer is promoted and holds the seat, on Postgres, Redis and RabbitMQ containers (`WaitlistClaimRoundTripTest`)
+- [ ] Update this file and the README with what was built and any decisions
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
