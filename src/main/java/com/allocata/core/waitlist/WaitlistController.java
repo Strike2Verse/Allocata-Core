@@ -42,8 +42,8 @@ public class WaitlistController {
 	}
 
 	@Operation(summary = "See my place in the waitlist",
-			description = "Buyers only. Returns the buyer's place in the line of the event. "
-					+ "404 NOT_FOUND if the buyer is not waiting, for example never joined, promoted or cancelled.")
+			description = "Buyers only. A waiting buyer gets their place in the line. A promoted buyer gets "
+					+ "the status PROMOTED and no place. 404 NOT_FOUND if the buyer never joined or was cancelled.")
 	@GetMapping("/events/{eventId}/waitlist/me")
 	public ApiResponse<WaitlistResponse> mine(CurrentUser user, @PathVariable UUID eventId, HttpServletRequest http) {
 		return ApiResponse.ok(WaitlistResponse.from(waitlist.place(user, eventId)), RequestIds.traceId(http));

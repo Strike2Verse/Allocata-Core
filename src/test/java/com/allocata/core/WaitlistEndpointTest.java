@@ -194,7 +194,7 @@ class WaitlistEndpointTest {
 	}
 
 	@Test
-	void aPromotedOrCancelledBuyerIsNotInTheLine() throws Exception {
+	void aPromotedBuyerSeesItAndACancelledBuyerIsNotOnTheList() throws Exception {
 		Tenant tenant = newTenant();
 		Event event = soldOutEvent(tenant);
 		User promoted = newUser(tenant, UserRole.BUYER);
@@ -206,7 +206,12 @@ class WaitlistEndpointTest {
 		setStatus(event, promoted, "PROMOTED");
 		setStatus(event, cancelled, "CANCELLED");
 
-		place(event, promoted).andExpect(status().isNotFound());
+		// A promoted buyer is told so, and has no place because they left the line.
+		place(event, promoted)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.status").value("PROMOTED"))
+				.andExpect(jsonPath("$.data.event_id").value(event.getId().toString()))
+				.andExpect(jsonPath("$.data.position").doesNotExist());
 		place(event, cancelled).andExpect(status().isNotFound());
 		// The two who left no longer stand in front of the buyer who is still waiting.
 		place(event, waiting).andExpect(status().isOk()).andExpect(jsonPath("$.data.position").value(1));
