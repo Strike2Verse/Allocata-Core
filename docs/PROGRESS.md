@@ -23,7 +23,8 @@
 - Phase 21 complete
 - Phase 22 complete
 - Phase 23 complete
-- Next: Phase 24, step 1 (the dead-letter exchange and queue)
+- Phase 24 complete
+- Next: Phase 25 (not planned yet)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -237,12 +238,12 @@ Today the relay only logs the events, so nothing leaves the app. Now the relay p
 
 ## Phase 24: Retries, backoff and the dead-letter queue
 Today a failed send is tried again every 5 seconds without end, a failed consumer drops the message, and a repeated event is handled twice. Failures should be tried again with growing waits, and an event that can never work should end up where we can read it. Events carry ids and times only, no personal data.
-- [ ] The dead-letter exchange and queue: a dead-letter exchange `allocata.events.dlx` and a queue `allocata.events.dlq`, and the main queue sends rejected messages there (`RabbitTopologyConfig`). RabbitMQ refuses to change the settings of a queue that exists, so a local RabbitMQ needs the old queue deleted first. Test on a throwaway `rabbitmq:4-alpine` container that a message rejected without being put back ends up in the dead-letter queue (`RabbitTopologyTest`)
-- [ ] Consumer retries: the consumer hands each event to a small handler, which logs it for now (`OutboxEventHandler`, `LoggingOutboxEventHandler`). A message that fails is tried again up to 5 times, waiting 1, 2, 4 and 8 seconds, set in the listener settings. Test with a handler that fails twice that the message succeeds on the third try, and that a handler that always fails is called exactly 5 times (`ConsumerRetryTest`)
-- [ ] Poison messages: a message that still fails after the last try, or has no event type, goes to the dead-letter queue with its body and headers, and does not come back. Test that both kinds arrive there and that the main queue is empty (`PoisonMessageTest`)
-- [ ] The relay backs off: a failed send gets a time for the next try (`next_attempt_at`, migration `V18__add_outbox_next_attempt_at`) that doubles each time, from 5 seconds up to 5 minutes. The claim query skips events that are not due, and after 5 attempts the event becomes `FAILED` and is not tried again. Test that a failing event waits, is tried again when due, and ends `FAILED`, and that the others still go (`OutboxRelayBackoffTest`)
-- [ ] Duplicate safe consumers: a table remembers which events a consumer has handled (`processed_events`, migration `V19__create_processed_events`), and the consumer skips an event it has seen. Test that the same event sent twice is handled once (`DuplicateEventTest`)
-- [ ] Update this file and the README with what was built and any decisions
+- [x] The dead-letter exchange and queue: a dead-letter exchange `allocata.events.dlx` and a queue `allocata.events.dlq`, and the main queue sends rejected messages there (`RabbitTopologyConfig`). RabbitMQ refuses to change the settings of a queue that exists, so a local RabbitMQ needs the old queue deleted first. Test on a throwaway `rabbitmq:4-alpine` container that a message rejected without being put back ends up in the dead-letter queue (`RabbitTopologyTest`)
+- [x] Consumer retries: the consumer hands each event to a small handler, which logs it for now (`OutboxEventHandler`, `LoggingOutboxEventHandler`). A message that fails is tried again up to 5 times, waiting 1, 2, 4 and 8 seconds, set in the listener settings. Test with a handler that fails twice that the message succeeds on the third try, and that a handler that always fails is called exactly 5 times (`ConsumerRetryTest`)
+- [x] Poison messages: a message that still fails after the last try, or has no event type, goes to the dead-letter queue with its body and headers, and does not come back. Test that both kinds arrive there and that the main queue is empty (`PoisonMessageTest`)
+- [x] The relay backs off: a failed send gets a time for the next try (`next_attempt_at`, migration `V18__add_outbox_next_attempt_at`) that doubles each time, from 5 seconds up to 5 minutes. The claim query skips events that are not due, and after 5 attempts the event becomes `FAILED` and is not tried again. Test that a failing event waits, is tried again when due, and ends `FAILED`, and that the others still go (`OutboxRelayBackoffTest`)
+- [x] Duplicate safe consumers: a table remembers which events a consumer has handled (`processed_events`, migration `V19__create_processed_events`), and the consumer skips an event it has seen. Test that the same event sent twice is handled once (`DuplicateEventTest`)
+- [x] Update this file and the README with what was built and any decisions (Phase 24 built: a dead-letter exchange and queue, consumer retries with exponential backoff, poison messages sent to the dead-letter queue, a relay that backs off and gives up after five tries, and consumers that skip events they already handled; 284 tests pass in total; decisions are listed under Decisions). The tag `v0.3.0` is proposed, not made
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -508,3 +509,29 @@ Today a failed send is tried again every 5 seconds without end, a failed consume
   does no harm yet; making real consumers safe against repeats is Phase 24.
 - `EventRoundTripTest` runs the whole trip on PostgreSQL, Redis and RabbitMQ containers: a hold writes its event, the relay
   job sends it, the consumer receives it with the same ids, and the row ends SENT.
+- Phase 24 makes failures safe. `RabbitTopologyConfig` adds a dead-letter exchange `allocata.events.dlx` (fanout) and a
+  queue `allocata.events.dlq`, and the events queue sends its rejected messages there with their body, headers and routing
+  key kept. RabbitMQ will not change a queue that exists, so a local RabbitMQ needed the old `allocata.events.queue` deleted
+  once. Nothing reads or resends the dead-letter queue: a person looks at it in the RabbitMQ web page, and the dashboard
+  of a later phase is meant to show its size.
+- A failed message is tried again inside the consumer: 5 tries in all (the first and 4 retries), waiting 1, 2, 4 and 8
+  seconds, set by `spring.rabbitmq.listener.simple.retry` in `application.yml`. The waiting happens in the listener
+  thread, so it holds up that consumer; that is fine at this size, and retry queues with a time-to-live would avoid it
+  at the cost of much more setup. A message the consumer rejected on purpose (no event type) is not retried.
+- When the last try fails, a `RejectAndDontRequeueRecoverer` rejects the message without putting it back, so it goes to
+  the dead-letter queue. Without that bean Spring would drop it. `default-requeue-rejected` stays off, so no failing
+  message can come back to the events queue.
+- `OutboxEventHandler` does the work for an event. For now `LoggingOutboxEventHandler` only logs the type and the ids,
+  never the payload. The consumer logs "Received event" on every try and the handler logs "Handled event" once.
+- The relay now backs off (migration `V18`, column `next_attempt_at`). A failed event waits 5, 10, 20 and 40 seconds (at
+  most 5 minutes, `allocata.outbox.retry-delay` and `retry-max-delay`), and after 5 failed attempts
+  (`allocata.outbox.max-attempts`) it becomes FAILED and is never claimed again. This replaces the Phase 22 behaviour of
+  trying again on every run without a limit. A FAILED event needs a person; nothing resends it yet.
+- The claim query takes the time as a parameter, so the tests move time forward instead of waiting.
+- Consumers skip events they already handled (migration `V19`, table `processed_events`, key: handler name and event id).
+  `EventDeduplicator` saves the row and does the work in one transaction, so work that fails leaves no row and is tried
+  again. Only what the work saves in this database is rolled back: a real handler that sends an email cannot take it
+  back, so such a handler must keep that in mind. Old rows in `processed_events` are not cleaned up yet.
+- The whole test suite now takes about 10 minutes, because almost every test class starts its own containers and
+  `BenchSeedTest` alone takes about 2 minutes. A speed-up (cheaper password hashing in that test, shared containers) is
+  not done yet.
