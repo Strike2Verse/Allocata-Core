@@ -24,7 +24,8 @@
 - Phase 22 complete
 - Phase 23 complete
 - Phase 24 complete
-- Next: Phase 25, step 1 (joining the waitlist when sold out)
+- Phase 25 complete
+- Next: Phase 26, to be planned
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -247,11 +248,11 @@ Today a failed send is tried again every 5 seconds without end, a failed consume
 
 ## Phase 25: Waitlist join
 Today a buyer who asks for a seat of a sold out event is only told `SEATS_SOLD_OUT`. Now they can join a waiting line for the event and be told their place in it. Nobody is promoted yet; that comes in Phase 26. The line is first come, first served.
-- [ ] Joining: a logged-in buyer can join the waitlist of an event only when it has no free seat (it is on sale and no seat has the status AVAILABLE). If a seat is free the request is refused with a new error code, so the buyer holds the seat instead. Joining twice returns the same entry and the same place, and writes no second row (`WaitlistService`). Test that a buyer joins a sold out event, is refused when a seat is free, joins once when asking twice, and cannot join an event of another tenant (`WaitlistServiceTest`)
-- [ ] The join endpoint: `POST /events/{eventId}/waitlist` answers 201 with the place for a new entry and 200 for an entry that already exists. It is for buyers and is shown in the API description. Test the answers, the roles and the tenant rule (`WaitlistEndpointTest`)
-- [ ] The place endpoint: `GET /events/{eventId}/waitlist/me` returns the buyer's place, or 404 when they are not on the list. Only people who are still WAITING count in the line. Test it, including that a promoted or cancelled entry is not in the line
-- [ ] First come, first served: many buyers join one after another and get the places 1, 2, 3 and so on, with no gaps and no repeats, also when some join at the same moment (`WaitlistFifoTest`)
-- [ ] Update this file and the README with what was built and any decisions
+- [x] Joining: a logged-in buyer can join the waitlist of an event only when it has no free seat (it is on sale and no seat has the status AVAILABLE). If a seat is free the request is refused with a new error code, so the buyer holds the seat instead. Joining twice returns the same entry and the same place, and writes no second row (`WaitlistService`). Test that a buyer joins a sold out event, is refused when a seat is free, joins once when asking twice, and cannot join an event of another tenant (`WaitlistServiceTest`)
+- [x] The join endpoint: `POST /events/{eventId}/waitlist` answers 201 with the place for a new entry and 200 for an entry that already exists. It is for buyers and is shown in the API description. Test the answers, the roles and the tenant rule (`WaitlistEndpointTest`)
+- [x] The place endpoint: `GET /events/{eventId}/waitlist/me` returns the buyer's place, or 404 when they are not on the list. Only people who are still WAITING count in the line. Test it, including that a promoted or cancelled entry is not in the line
+- [x] First come, first served: many buyers join one after another and get the places 1, 2, 3 and so on, with no gaps and no repeats, also when some join at the same moment (`WaitlistFifoTest`)
+- [x] Update this file and the README with what was built and any decisions (Phase 25 built: a buyer joins the waitlist of a sold out event and sees their place in the line, first come, first served; 306 tests pass in total; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -543,3 +544,21 @@ Today a buyer who asks for a seat of a sold out event is only told `SEATS_SOLD_O
 - The whole test suite now takes about 10 minutes, because almost every test class starts its own containers and
   `BenchSeedTest` alone takes about 2 minutes. A speed-up (cheaper password hashing in that test, shared containers) is
   not done yet.
+- Phase 25 builds the waitlist line. `WaitlistService.join` lets a buyer in only when the event is on sale and no seat is
+  AVAILABLE; otherwise the new error `SEATS_AVAILABLE` (409) tells them to hold the seat instead. Joining twice returns the
+  same entry and the same place, and writes no second row. Two joins by the same buyer at the same moment also give one
+  entry: the database allows one entry per buyer per event, and the service reads the winner's entry when it loses.
+- The service has no transaction of its own, so each repository call is a short transaction. That is what lets the join
+  recover from the database refusing a second entry; one big transaction would be broken after the refusal.
+- The place is counted, not stored: it is the number of WAITING entries that joined earlier, plus one (ties at the same
+  moment go by id). So when someone ahead is promoted or cancelled, everybody behind moves up with nothing to update. Only
+  WAITING entries are in the line; `GET /events/{eventId}/waitlist/me` answers 404 for a buyer who is not waiting, whether
+  they never joined or were promoted or cancelled.
+- The place told at join time is a snapshot. The time of joining is set in the app just before the insert, and commits can
+  finish in another order, so when many buyers join at the very same moment two of them may briefly be told the same place.
+  Once everybody is in, the places are 1 to N with no gaps and no repeats; `WaitlistFifoTest` checks that. An exact place at
+  join time would need a counter or a lock per event, which is not built.
+- `POST /events/{eventId}/waitlist` answers 201 for a new entry and 200 for an existing one. Both endpoints are for buyers
+  only (`SecurityConfig`), and the buyer and the tenant come from the token. An event of another tenant is NOT_FOUND.
+- There is no way to leave the waitlist yet, and nobody is promoted. Those are the next phase. The tests that need a
+  promoted or cancelled entry set the status with plain SQL.
