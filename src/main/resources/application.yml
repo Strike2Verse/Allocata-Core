@@ -62,6 +62,11 @@ allocata:
     # How long the relay waits between two runs, and how many events one batch takes.
     relay-delay: 5s
     batch-size: 100
+    # A failed event waits 5 s, 10 s, 20 s and so on (at most 5 minutes) before its next try, and
+    # is marked FAILED after 5 failed attempts.
+    max-attempts: 5
+    retry-delay: 5s
+    retry-max-delay: 5m
     # Where the relay sends events: rabbit (RabbitMQ) or logging (only a log line).
     publisher: rabbit
     # How long the publisher waits for RabbitMQ to confirm a message before it gives up.

@@ -2,6 +2,7 @@ package com.allocata.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -76,7 +77,7 @@ class OutboxClaimTest {
 		List<UUID> ids = saveEvents(5);
 
 		List<UUID> claimed = new TransactionTemplate(transactionManager)
-				.execute(status -> events.claimPending(3).stream().map(OutboxEvent::getId).toList());
+				.execute(status -> events.claimPending(3, Instant.now()).stream().map(OutboxEvent::getId).toList());
 
 		assertThat(claimed).containsExactlyElementsOf(ids.subList(0, 3));
 	}
@@ -91,9 +92,9 @@ class OutboxClaimTest {
 		second.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 
 		Set<UUID> firstClaimed = first.execute(status -> {
-			Set<UUID> mine = ids(events.claimPending(2));
+			Set<UUID> mine = ids(events.claimPending(2, Instant.now()));
 			// The first transaction is still open and holds its 2 rows, so this one must get the other 2.
-			Set<UUID> theirs = second.execute(inner -> ids(events.claimPending(2)));
+			Set<UUID> theirs = second.execute(inner -> ids(events.claimPending(2, Instant.now())));
 
 			assertThat(mine).hasSize(2);
 			assertThat(theirs).hasSize(2).doesNotContainAnyElementsOf(mine);
@@ -109,8 +110,8 @@ class OutboxClaimTest {
 		saveEvents(2);
 		TransactionTemplate transaction = new TransactionTemplate(transactionManager);
 
-		Set<UUID> before = transaction.execute(status -> ids(events.claimPending(2)));
-		Set<UUID> after = transaction.execute(status -> ids(events.claimPending(2)));
+		Set<UUID> before = transaction.execute(status -> ids(events.claimPending(2, Instant.now())));
+		Set<UUID> after = transaction.execute(status -> ids(events.claimPending(2, Instant.now())));
 
 		// The first transaction only read the rows and ended, so the same rows can be claimed again.
 		assertThat(before).hasSize(2);

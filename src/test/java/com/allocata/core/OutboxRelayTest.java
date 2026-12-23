@@ -28,6 +28,7 @@ import com.allocata.core.outbox.OutboxEventRepository;
 import com.allocata.core.outbox.OutboxEventTypes;
 import com.allocata.core.outbox.OutboxPublisher;
 import com.allocata.core.outbox.OutboxRelay;
+import com.allocata.core.outbox.OutboxRetryPolicy;
 import com.allocata.core.tenant.Tenant;
 import com.allocata.core.tenant.TenantRepository;
 
@@ -38,7 +39,7 @@ import com.allocata.core.tenant.TenantRepository;
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({ OutboxRelay.class, OutboxRelayTest.PublisherConfig.class })
+@Import({ OutboxRelay.class, OutboxRetryPolicy.class, OutboxRelayTest.PublisherConfig.class })
 @Testcontainers
 class OutboxRelayTest {
 
