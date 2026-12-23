@@ -8,4 +8,9 @@ package com.allocata.core.queue;
 public interface OutboxEventHandler {
 
 	void handle(ReceivedEvent event);
+
+	/** Names this handler, so that each handler remembers on its own which events it has handled. */
+	default String name() {
+		return getClass().getSimpleName();
+	}
 }
