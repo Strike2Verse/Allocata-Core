@@ -23,7 +23,7 @@
 - Phase 21 complete
 - Phase 22 complete
 - Phase 23 complete
-- Next: Phase 24 (not planned yet)
+- Next: Phase 24, step 1 (the dead-letter exchange and queue)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -234,6 +234,15 @@ Today the relay only logs the events, so nothing leaves the app. Now the relay p
 - [x] The consumer: it listens on the queue and logs the event type and ids, never the payload (`OutboxEventConsumer`). A message it cannot handle is logged and dropped, not put back again and again, because retries are Phase 24. Test that it receives a message and that a bad message does not come back
 - [x] The whole trip: a hold is created, the relay sends its event, and the consumer gets it with the same ids, on Postgres, Redis and RabbitMQ containers. The test settings use the logging publisher, so the older tests need no broker, and this test turns RabbitMQ on (`EventRoundTripTest`)
 - [x] Update this file and the README with what was built and any decisions (Phase 23 built: the exchange and the queue, a publisher that sends outbox events to RabbitMQ and waits for its confirm, a consumer that logs them, and a test of the whole trip; 267 tests pass in total; decisions are listed under Decisions)
+
+## Phase 24: Retries, backoff and the dead-letter queue
+Today a failed send is tried again every 5 seconds without end, a failed consumer drops the message, and a repeated event is handled twice. Failures should be tried again with growing waits, and an event that can never work should end up where we can read it. Events carry ids and times only, no personal data.
+- [ ] The dead-letter exchange and queue: a dead-letter exchange `allocata.events.dlx` and a queue `allocata.events.dlq`, and the main queue sends rejected messages there (`RabbitTopologyConfig`). RabbitMQ refuses to change the settings of a queue that exists, so a local RabbitMQ needs the old queue deleted first. Test on a throwaway `rabbitmq:4-alpine` container that a message rejected without being put back ends up in the dead-letter queue (`RabbitTopologyTest`)
+- [ ] Consumer retries: the consumer hands each event to a small handler, which logs it for now (`OutboxEventHandler`, `LoggingOutboxEventHandler`). A message that fails is tried again up to 5 times, waiting 1, 2, 4 and 8 seconds, set in the listener settings. Test with a handler that fails twice that the message succeeds on the third try, and that a handler that always fails is called exactly 5 times (`ConsumerRetryTest`)
+- [ ] Poison messages: a message that still fails after the last try, or has no event type, goes to the dead-letter queue with its body and headers, and does not come back. Test that both kinds arrive there and that the main queue is empty (`PoisonMessageTest`)
+- [ ] The relay backs off: a failed send gets a time for the next try (`next_attempt_at`, migration `V18__add_outbox_next_attempt_at`) that doubles each time, from 5 seconds up to 5 minutes. The claim query skips events that are not due, and after 5 attempts the event becomes `FAILED` and is not tried again. Test that a failing event waits, is tried again when due, and ends `FAILED`, and that the others still go (`OutboxRelayBackoffTest`)
+- [ ] Duplicate safe consumers: a table remembers which events a consumer has handled (`processed_events`, migration `V19__create_processed_events`), and the consumer skips an event it has seen. Test that the same event sent twice is handled once (`DuplicateEventTest`)
+- [ ] Update this file and the README with what was built and any decisions
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
