@@ -25,7 +25,8 @@
 - Phase 23 complete
 - Phase 24 complete
 - Phase 25 complete
-- Next: Phase 26, step 1 (promoting the first buyer in line)
+- Phase 26 complete
+- Next: Phase 27, to be planned
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -256,11 +257,11 @@ Today a buyer who asks for a seat of a sold out event is only told `SEATS_SOLD_O
 
 ## Phase 26: Promoting the first buyer in line
 Today buyers can join the waitlist, but nobody ever leaves it. Now, when a hold ends and its seat is free again, the buyer who has waited longest is promoted. The seat is not kept for them yet; that comes in Phase 27. The line stays first come, first served.
-- [ ] Promoting one buyer: the oldest WAITING entry of an event becomes PROMOTED, and an outbox event `WAITLIST_PROMOTED` with ids only is written in the same transaction. The entry is taken with `FOR UPDATE SKIP LOCKED`, so two promotions at the same moment never take the same buyer. An empty line does nothing (`WaitlistPromotionService`). Test that the first in line is promoted, that the order is kept, that an empty line is fine, that the outbox event is written, and that two promotions at the same moment promote two different buyers (`WaitlistPromotionTest`)
-- [ ] Promoting from events: when `HOLD_EXPIRED` or `HOLD_RELEASED` arrives from the queue, one buyer is promoted for that event (`WaitlistPromotionHandler`). `ORDER_CANCELLED` is ignored, because the same ending already sends a hold event and a seat would promote two buyers. A small router passes each event to the logging handler and to this one, each wrapped so that a repeated event is skipped. Test that an ended hold promotes one buyer, that the same event twice promotes once, and that other event types change nothing (`WaitlistPromotionHandlerTest`)
-- [ ] Showing the promotion: `GET /events/{eventId}/waitlist/me` answers 200 with the status PROMOTED and no place for a promoted buyer, so they can see the good news. A buyer who never joined or was cancelled is still 404. This changes the Phase 25 rule that a promoted buyer gets 404. Test the promoted, cancelled and never joined cases (`WaitlistEndpointTest`)
-- [ ] The whole trip: a hold is released, the relay sends the event, the consumer receives it, and the first buyer in line is PROMOTED, on Postgres, Redis and RabbitMQ containers (`WaitlistPromotionRoundTripTest`)
-- [ ] Update this file and the README with what was built and any decisions
+- [x] Promoting one buyer: the oldest WAITING entry of an event becomes PROMOTED, and an outbox event `WAITLIST_PROMOTED` with ids only is written in the same transaction. The entry is taken with `FOR UPDATE SKIP LOCKED`, so two promotions at the same moment never take the same buyer. An empty line does nothing (`WaitlistPromotionService`). Test that the first in line is promoted, that the order is kept, that an empty line is fine, that the outbox event is written, and that two promotions at the same moment promote two different buyers (`WaitlistPromotionTest`)
+- [x] Promoting from events: when `HOLD_EXPIRED` or `HOLD_RELEASED` arrives from the queue, one buyer is promoted for that event (`WaitlistPromotionHandler`). `ORDER_CANCELLED` is ignored, because the same ending already sends a hold event and a seat would promote two buyers. A small router passes each event to the logging handler and to this one, each wrapped so that a repeated event is skipped. Test that an ended hold promotes one buyer, that the same event twice promotes once, and that other event types change nothing (`WaitlistPromotionHandlerTest`)
+- [x] Showing the promotion: `GET /events/{eventId}/waitlist/me` answers 200 with the status PROMOTED and no place for a promoted buyer, so they can see the good news. A buyer who never joined or was cancelled is still 404. This changes the Phase 25 rule that a promoted buyer gets 404. Test the promoted, cancelled and never joined cases (`WaitlistEndpointTest`)
+- [x] The whole trip: a hold is released, the relay sends the event, the consumer receives it, and the first buyer in line is PROMOTED, on Postgres, Redis and RabbitMQ containers (`WaitlistPromotionRoundTripTest`)
+- [x] Update this file and the README with what was built and any decisions (Phase 26 built: when a hold ends, the buyer who waited longest is promoted, through the outbox, RabbitMQ and the consumer, and sees PROMOTED on the place endpoint; 322 tests pass in total; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -570,3 +571,25 @@ Today buyers can join the waitlist, but nobody ever leaves it. Now, when a hold 
   only (`SecurityConfig`), and the buyer and the tenant come from the token. An event of another tenant is NOT_FOUND.
 - There is no way to leave the waitlist yet, and nobody is promoted. Those are the next phase. The tests that need a
   promoted or cancelled entry set the status with plain SQL.
+- Phase 26 promotes the first buyer in line. `WaitlistPromotionService.promoteNext` takes the oldest WAITING entry of an
+  event (`claimOldestWaiting`, `FOR UPDATE SKIP LOCKED`, same order as the places), makes it PROMOTED and writes a
+  `WAITLIST_PROMOTED` outbox event with ids only, in one transaction. Skipping locked rows means two promotions at the same
+  moment take two different buyers, like the relay does with events.
+- `WaitlistPromotionHandler` reacts to `HOLD_EXPIRED` and `HOLD_RELEASED`. It ignores `ORDER_CANCELLED`, because ending a hold
+  writes both a hold event and an order event, and reacting to both would promote two buyers for one seat. The tenant comes
+  from the message header and the event id from the payload. An ending event without them can never work, so the handler
+  throws and the message goes through the retries to the dead-letter queue.
+- `RoutingOutboxEventHandler` gives each event to the logging handler and the promotion handler, and the whole router is wrapped
+  in the deduplicating handler. The wrapper's transaction also holds the promotion, so the promotion, its outbox event and the
+  note that the event was handled are saved together or not at all. The handler name in `processed_events` is now
+  `RoutingOutboxEventHandler`, so an old event delivered again after this change would be handled once more.
+- This changes a Phase 25 rule. `GET /events/{eventId}/waitlist/me` now answers 200 with the status PROMOTED and no place for a
+  promoted buyer, because 404 hid the good news from them. A cancelled buyer, or one who never joined, is still 404, and
+  joining again after a promotion is still refused with INVALID_STATE_TRANSITION.
+- The seat is not kept for the promoted buyer. Until the claim window of the next phase, anyone can still take the free seat,
+  so a promotion only records who is next. Nothing sets an entry to CANCELLED or lets a buyer leave yet; the tests that need
+  it set the status with plain SQL.
+- There is no priority. The master plan lets a priority beat an earlier join, but the table has no priority column and nothing
+  would set it, so the line stays first come, first served.
+- `WaitlistPromotionRoundTripTest` runs the whole trip on Postgres, Redis and RabbitMQ containers: the only seat is held, two
+  buyers join, the hold is released, and the first buyer becomes PROMOTED while the second keeps waiting.
