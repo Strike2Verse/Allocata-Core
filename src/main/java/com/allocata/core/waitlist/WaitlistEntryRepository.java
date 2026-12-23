@@ -27,4 +27,18 @@ public interface WaitlistEntryRepository extends JpaRepository<WaitlistEntry, UU
 
 	/** The longest-waiting entry with the given status, for promotion. */
 	Optional<WaitlistEntry> findFirstByEventIdAndStatusOrderByCreatedAt(UUID eventId, WaitlistStatus status);
+
+	/**
+	 * Takes the entry that has waited longest and locks it, in the same order as the places are
+	 * counted. A row that another transaction has locked is skipped, so two promotions at the same
+	 * moment never take the same buyer. Must run inside a transaction.
+	 */
+	@Query(value = """
+			SELECT * FROM waitlist_entries
+			WHERE tenant_id = :tenantId AND event_id = :eventId AND status = 'WAITING'
+			ORDER BY created_at, id
+			LIMIT 1
+			FOR UPDATE SKIP LOCKED
+			""", nativeQuery = true)
+	Optional<WaitlistEntry> claimOldestWaiting(@Param("tenantId") UUID tenantId, @Param("eventId") UUID eventId);
 }

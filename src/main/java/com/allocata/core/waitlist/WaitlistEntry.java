@@ -52,6 +52,14 @@ public class WaitlistEntry {
 		this.createdAt = Instant.now();
 	}
 
+	/** The buyer is next in line. Only a WAITING entry can be promoted. */
+	public void promote() {
+		if (status != WaitlistStatus.WAITING) {
+			throw new IllegalStateException("Only a WAITING entry can be promoted, this one is " + status);
+		}
+		this.status = WaitlistStatus.PROMOTED;
+	}
+
 	public UUID getId() {
 		return id;
 	}
