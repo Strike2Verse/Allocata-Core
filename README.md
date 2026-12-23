@@ -169,7 +169,7 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 23 (RabbitMQ publish and consume) is complete. Built and
+**Current phase:** Phase 24 (retries, backoff and the dead-letter queue) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database
@@ -191,11 +191,11 @@ tested so far:
 - a rate limit per IP address (100 requests a minute, 10 login attempts a minute), counted in Redis, that lets requests through if Redis fails
 - a k6 speed test: 1000 buyers go for 5 seats at once, and exactly 5 get one in every run. The speed target (hold p95 under 150 ms) is not reached on a 2-core laptop; the best run is 378 ms, and all runs are in [docs/benchmarks](docs/benchmarks/contention-burst.md)
 - an outbox: every hold, hold ending and order writes an event in the same database transaction as the change, so news of a change cannot be lost
-- an outbox relay that sends the waiting events in batches every 5 seconds, so two relays never take the same event
-- RabbitMQ: the relay publishes each event to an exchange and waits for RabbitMQ to confirm it, and a consumer reads it from a queue; for now the consumer only logs it
+- an outbox relay that sends the waiting events in batches every 5 seconds, so two relays never take the same event; a failed send waits longer each time and is given up on after five tries
+- RabbitMQ: the relay publishes each event to an exchange and waits for RabbitMQ to confirm it, and a consumer reads it from a queue. A message that fails is tried again up to five times with growing waits and then goes to a dead-letter queue, and an event that arrives twice is handled once. For now the consumer only logs it
 - GitHub Actions running the tests on pull requests, and on `main` when `pom.xml` changes
 
-Payments, retries for failed messages and real consumers (email, waitlist) are not built yet.
+Payments and real consumers (email, waitlist) are not built yet.
 
 The full checklist, the current step and the decisions made along the way
 live in [docs/PROGRESS.md](docs/PROGRESS.md).
