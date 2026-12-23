@@ -24,7 +24,7 @@
 - Phase 22 complete
 - Phase 23 complete
 - Phase 24 complete
-- Next: Phase 25 (not planned yet)
+- Next: Phase 25, step 1 (joining the waitlist when sold out)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -244,6 +244,14 @@ Today a failed send is tried again every 5 seconds without end, a failed consume
 - [x] The relay backs off: a failed send gets a time for the next try (`next_attempt_at`, migration `V18__add_outbox_next_attempt_at`) that doubles each time, from 5 seconds up to 5 minutes. The claim query skips events that are not due, and after 5 attempts the event becomes `FAILED` and is not tried again. Test that a failing event waits, is tried again when due, and ends `FAILED`, and that the others still go (`OutboxRelayBackoffTest`)
 - [x] Duplicate safe consumers: a table remembers which events a consumer has handled (`processed_events`, migration `V19__create_processed_events`), and the consumer skips an event it has seen. Test that the same event sent twice is handled once (`DuplicateEventTest`)
 - [x] Update this file and the README with what was built and any decisions (Phase 24 built: a dead-letter exchange and queue, consumer retries with exponential backoff, poison messages sent to the dead-letter queue, a relay that backs off and gives up after five tries, and consumers that skip events they already handled; 284 tests pass in total; decisions are listed under Decisions). The tag `v0.3.0` is proposed, not made
+
+## Phase 25: Waitlist join
+Today a buyer who asks for a seat of a sold out event is only told `SEATS_SOLD_OUT`. Now they can join a waiting line for the event and be told their place in it. Nobody is promoted yet; that comes in Phase 26. The line is first come, first served.
+- [ ] Joining: a logged-in buyer can join the waitlist of an event only when it has no free seat (it is on sale and no seat has the status AVAILABLE). If a seat is free the request is refused with a new error code, so the buyer holds the seat instead. Joining twice returns the same entry and the same place, and writes no second row (`WaitlistService`). Test that a buyer joins a sold out event, is refused when a seat is free, joins once when asking twice, and cannot join an event of another tenant (`WaitlistServiceTest`)
+- [ ] The join endpoint: `POST /events/{eventId}/waitlist` answers 201 with the place for a new entry and 200 for an entry that already exists. It is for buyers and is shown in the API description. Test the answers, the roles and the tenant rule (`WaitlistEndpointTest`)
+- [ ] The place endpoint: `GET /events/{eventId}/waitlist/me` returns the buyer's place, or 404 when they are not on the list. Only people who are still WAITING count in the line. Test it, including that a promoted or cancelled entry is not in the line
+- [ ] First come, first served: many buyers join one after another and get the places 1, 2, 3 and so on, with no gaps and no repeats, also when some join at the same moment (`WaitlistFifoTest`)
+- [ ] Update this file and the README with what was built and any decisions
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
