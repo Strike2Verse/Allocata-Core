@@ -25,7 +25,7 @@
 - Phase 23 complete
 - Phase 24 complete
 - Phase 25 complete
-- Next: Phase 26, to be planned
+- Next: Phase 26, step 1 (promoting the first buyer in line)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -253,6 +253,14 @@ Today a buyer who asks for a seat of a sold out event is only told `SEATS_SOLD_O
 - [x] The place endpoint: `GET /events/{eventId}/waitlist/me` returns the buyer's place, or 404 when they are not on the list. Only people who are still WAITING count in the line. Test it, including that a promoted or cancelled entry is not in the line
 - [x] First come, first served: many buyers join one after another and get the places 1, 2, 3 and so on, with no gaps and no repeats, also when some join at the same moment (`WaitlistFifoTest`)
 - [x] Update this file and the README with what was built and any decisions (Phase 25 built: a buyer joins the waitlist of a sold out event and sees their place in the line, first come, first served; 306 tests pass in total; decisions are listed under Decisions)
+
+## Phase 26: Promoting the first buyer in line
+Today buyers can join the waitlist, but nobody ever leaves it. Now, when a hold ends and its seat is free again, the buyer who has waited longest is promoted. The seat is not kept for them yet; that comes in Phase 27. The line stays first come, first served.
+- [ ] Promoting one buyer: the oldest WAITING entry of an event becomes PROMOTED, and an outbox event `WAITLIST_PROMOTED` with ids only is written in the same transaction. The entry is taken with `FOR UPDATE SKIP LOCKED`, so two promotions at the same moment never take the same buyer. An empty line does nothing (`WaitlistPromotionService`). Test that the first in line is promoted, that the order is kept, that an empty line is fine, that the outbox event is written, and that two promotions at the same moment promote two different buyers (`WaitlistPromotionTest`)
+- [ ] Promoting from events: when `HOLD_EXPIRED` or `HOLD_RELEASED` arrives from the queue, one buyer is promoted for that event (`WaitlistPromotionHandler`). `ORDER_CANCELLED` is ignored, because the same ending already sends a hold event and a seat would promote two buyers. A small router passes each event to the logging handler and to this one, each wrapped so that a repeated event is skipped. Test that an ended hold promotes one buyer, that the same event twice promotes once, and that other event types change nothing (`WaitlistPromotionHandlerTest`)
+- [ ] Showing the promotion: `GET /events/{eventId}/waitlist/me` answers 200 with the status PROMOTED and no place for a promoted buyer, so they can see the good news. A buyer who never joined or was cancelled is still 404. This changes the Phase 25 rule that a promoted buyer gets 404. Test the promoted, cancelled and never joined cases (`WaitlistEndpointTest`)
+- [ ] The whole trip: a hold is released, the relay sends the event, the consumer receives it, and the first buyer in line is PROMOTED, on Postgres, Redis and RabbitMQ containers (`WaitlistPromotionRoundTripTest`)
+- [ ] Update this file and the README with what was built and any decisions
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
