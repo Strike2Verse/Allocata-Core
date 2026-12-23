@@ -1,0 +1,194 @@
+package com.allocata.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import com.allocata.core.event.Event;
+import com.allocata.core.event.EventRepository;
+import com.allocata.core.seat.Seat;
+import com.allocata.core.seat.SeatRepository;
+import com.allocata.core.security.TokenService;
+import com.allocata.core.tenant.Tenant;
+import com.allocata.core.tenant.TenantRepository;
+import com.allocata.core.user.User;
+import com.allocata.core.user.UserRepository;
+import com.allocata.core.user.UserRole;
+import com.allocata.core.waitlist.WaitlistEntryRepository;
+
+/**
+ * The join endpoint from end to end: real requests with a real token, down to throwaway
+ * Postgres and Redis containers. Every test makes its own tenant. All data is fake.
+ */
+@SpringBootTest(properties = "allocata.jwt.secret=test-only-secret-with-at-least-32-characters")
+@AutoConfigureMockMvc
+@Testcontainers
+class WaitlistEndpointTest {
+
+	// Same images as docker-compose.yml, so the test matches the real services.
+	@Container
+	static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine");
+
+	@Container
+	static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
+
+	/** Points the app and Flyway at the containers instead of the local stack. */
+	@DynamicPropertySource
+	static void serviceProperties(DynamicPropertyRegistry registry) {
+		registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+		registry.add("spring.datasource.username", POSTGRES::getUsername);
+		registry.add("spring.datasource.password", POSTGRES::getPassword);
+		registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
+		registry.add("spring.flyway.user", POSTGRES::getUsername);
+		registry.add("spring.flyway.password", POSTGRES::getPassword);
+		registry.add("spring.data.redis.host", REDIS::getHost);
+		registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
+	}
+
+	@Autowired
+	private MockMvc mockMvc;
+
+	@Autowired
+	private TokenService tokens;
+
+	@Autowired
+	private TenantRepository tenants;
+
+	@Autowired
+	private UserRepository users;
+
+	@Autowired
+	private EventRepository events;
+
+	@Autowired
+	private SeatRepository seats;
+
+	@Autowired
+	private WaitlistEntryRepository entries;
+
+	@Test
+	void aBuyerJoinsASoldOutEventAndGetsPlaceOne() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = soldOutEvent(tenant);
+		User buyer = newUser(tenant, UserRole.BUYER);
+
+		join(event, buyer)
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.data.id").exists())
+				.andExpect(jsonPath("$.data.event_id").value(event.getId().toString()))
+				.andExpect(jsonPath("$.data.position").value(1))
+				.andExpect(jsonPath("$.data.status").value("WAITING"));
+	}
+
+	@Test
+	void joiningAgainAnswers200WithTheSameEntryAndPlace() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = soldOutEvent(tenant);
+		User first = newUser(tenant, UserRole.BUYER);
+		User second = newUser(tenant, UserRole.BUYER);
+		join(event, first).andExpect(status().isCreated());
+		join(event, second).andExpect(status().isCreated()).andExpect(jsonPath("$.data.position").value(2));
+
+		join(event, second)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.position").value(2));
+
+		assertThat(entries.findByEventIdAndUserId(event.getId(), second.getId())).isPresent();
+		assertThat(entries.findAll().stream().filter(entry -> entry.getEventId().equals(event.getId())))
+				.hasSize(2);
+	}
+
+	@Test
+	void aBuyerCannotJoinWhileASeatIsFree() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant);
+		seats.save(new Seat(tenant.getId(), event.getId(), "A1", 5000));
+
+		join(event, newUser(tenant, UserRole.BUYER))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.error.code").value("SEATS_AVAILABLE"));
+	}
+
+	@Test
+	void anAdminCannotJoin() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = soldOutEvent(tenant);
+
+		join(event, newUser(tenant, UserRole.ADMIN))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+	}
+
+	@Test
+	void joiningWithoutALoginIsRefused() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = soldOutEvent(tenant);
+
+		mockMvc.perform(post("/events/" + event.getId() + "/waitlist"))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"));
+	}
+
+	@Test
+	void anEventOfAnotherTenantIsNotFound() throws Exception {
+		Event event = soldOutEvent(newTenant());
+		User outsider = newUser(newTenant(), UserRole.BUYER);
+
+		join(event, outsider)
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+
+		assertThat(entries.findByEventIdAndUserId(event.getId(), outsider.getId())).isEmpty();
+	}
+
+	private Tenant newTenant() {
+		return tenants.save(new Tenant("Test Tenant", "tenant-" + UUID.randomUUID()));
+	}
+
+	private User newUser(Tenant tenant, UserRole role) {
+		return users.save(new User(tenant.getId(), UUID.randomUUID() + "@example.com", role));
+	}
+
+	/** An event on sale whose two seats are both held, so no seat is free. */
+	private Event soldOutEvent(Tenant tenant) {
+		Event event = newEvent(tenant);
+		for (String label : List.of("A1", "A2")) {
+			Seat seat = new Seat(tenant.getId(), event.getId(), label, 5000);
+			seat.hold();
+			seats.save(seat);
+		}
+		return event;
+	}
+
+	private Event newEvent(Tenant tenant) {
+		Event event = new Event(tenant.getId(), "Test Show", "Test Hall",
+				Instant.now().plus(30, ChronoUnit.DAYS));
+		event.putOnSale();
+		return events.save(event);
+	}
+
+	private ResultActions join(Event event, User user) throws Exception {
+		return mockMvc.perform(post("/events/" + event.getId() + "/waitlist")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.issue(user)));
+	}
+}
