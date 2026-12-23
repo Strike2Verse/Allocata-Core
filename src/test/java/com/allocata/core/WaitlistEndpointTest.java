@@ -1,6 +1,7 @@
 package com.allocata.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -15,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -85,6 +87,10 @@ class WaitlistEndpointTest {
 
 	@Autowired
 	private WaitlistEntryRepository entries;
+
+	// Promotion and cancelling are not built yet, so tests change the status with plain SQL.
+	@Autowired
+	private JdbcTemplate jdbc;
 
 	@Test
 	void aBuyerJoinsASoldOutEventAndGetsPlaceOne() throws Exception {
@@ -161,6 +167,79 @@ class WaitlistEndpointTest {
 		assertThat(entries.findByEventIdAndUserId(event.getId(), outsider.getId())).isEmpty();
 	}
 
+	@Test
+	void aWaitingBuyerSeesTheirPlace() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = soldOutEvent(tenant);
+		User first = newUser(tenant, UserRole.BUYER);
+		User second = newUser(tenant, UserRole.BUYER);
+		join(event, first).andExpect(status().isCreated());
+		join(event, second).andExpect(status().isCreated());
+
+		place(event, second)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.event_id").value(event.getId().toString()))
+				.andExpect(jsonPath("$.data.position").value(2))
+				.andExpect(jsonPath("$.data.status").value("WAITING"));
+	}
+
+	@Test
+	void aBuyerWhoNeverJoinedIsNotFound() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = soldOutEvent(tenant);
+
+		place(event, newUser(tenant, UserRole.BUYER))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+	}
+
+	@Test
+	void aPromotedOrCancelledBuyerIsNotInTheLine() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = soldOutEvent(tenant);
+		User promoted = newUser(tenant, UserRole.BUYER);
+		User cancelled = newUser(tenant, UserRole.BUYER);
+		User waiting = newUser(tenant, UserRole.BUYER);
+		join(event, promoted).andExpect(status().isCreated());
+		join(event, cancelled).andExpect(status().isCreated());
+		join(event, waiting).andExpect(status().isCreated()).andExpect(jsonPath("$.data.position").value(3));
+		setStatus(event, promoted, "PROMOTED");
+		setStatus(event, cancelled, "CANCELLED");
+
+		place(event, promoted).andExpect(status().isNotFound());
+		place(event, cancelled).andExpect(status().isNotFound());
+		// The two who left no longer stand in front of the buyer who is still waiting.
+		place(event, waiting).andExpect(status().isOk()).andExpect(jsonPath("$.data.position").value(1));
+	}
+
+	@Test
+	void anAdminCannotAskForAPlace() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = soldOutEvent(tenant);
+
+		place(event, newUser(tenant, UserRole.ADMIN))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+	}
+
+	@Test
+	void askingForAPlaceWithoutALoginIsRefused() throws Exception {
+		Event event = soldOutEvent(newTenant());
+
+		mockMvc.perform(get("/events/" + event.getId() + "/waitlist/me"))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"));
+	}
+
+	@Test
+	void anEventOfAnotherTenantIsNotFoundForThePlaceToo() throws Exception {
+		Event event = soldOutEvent(newTenant());
+
+		place(event, newUser(newTenant(), UserRole.BUYER))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+	}
+
 	private Tenant newTenant() {
 		return tenants.save(new Tenant("Test Tenant", "tenant-" + UUID.randomUUID()));
 	}
@@ -190,5 +269,15 @@ class WaitlistEndpointTest {
 	private ResultActions join(Event event, User user) throws Exception {
 		return mockMvc.perform(post("/events/" + event.getId() + "/waitlist")
 				.header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.issue(user)));
+	}
+
+	private ResultActions place(Event event, User user) throws Exception {
+		return mockMvc.perform(get("/events/" + event.getId() + "/waitlist/me")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.issue(user)));
+	}
+
+	private void setStatus(Event event, User user, String status) {
+		jdbc.update("update waitlist_entries set status = ? where event_id = ? and user_id = ?",
+				status, event.getId(), user.getId());
 	}
 }
