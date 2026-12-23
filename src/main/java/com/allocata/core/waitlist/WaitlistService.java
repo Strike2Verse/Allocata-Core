@@ -69,18 +69,20 @@ public class WaitlistService {
 	}
 
 	/**
-	 * The buyer's current place in the line. Only people who are still WAITING are in the line, so a
-	 * promoted or cancelled entry counts as not being on the list. The answer is never a new entry.
+	 * Where the buyer stands. A WAITING buyer gets their place in the line. A PROMOTED buyer has
+	 * left the line and is told so, with the place 0. A cancelled buyer, or one who never joined,
+	 * is not on the list. The answer is never a new entry.
 	 *
-	 * @throws ApiException {@code NOT_FOUND} if the event is not in the buyer's tenant or the buyer is not waiting
+	 * @throws ApiException {@code NOT_FOUND} if the event is not in the buyer's tenant or the buyer is not on the list
 	 */
 	public WaitlistJoin place(CurrentUser user, UUID eventId) {
 		events.findByIdAndTenantId(eventId, user.tenantId())
 				.orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "Event not found"));
 		WaitlistEntry entry = entries.findByEventIdAndUserId(eventId, user.userId())
-				.filter(found -> found.getStatus() == WaitlistStatus.WAITING)
+				.filter(found -> found.getStatus() != WaitlistStatus.CANCELLED)
 				.orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "You are not on this waitlist"));
-		return new WaitlistJoin(entry, positionOf(entry), false);
+		long position = entry.getStatus() == WaitlistStatus.WAITING ? positionOf(entry) : 0;
+		return new WaitlistJoin(entry, position, false);
 	}
 
 	private WaitlistJoin alreadyWaiting(WaitlistEntry entry) {
