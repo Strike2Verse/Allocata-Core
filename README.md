@@ -135,6 +135,7 @@ Every response has the same shape. A failure carries one of these codes:
 | `INVALID_STATE_TRANSITION` | 409 | This status change is not allowed, for example closing a draft |
 | `HOLD_ALREADY_EXISTS` | 409 | You already hold a seat for this event |
 | `REQUEST_IN_PROGRESS` | 409 | The same request is still being processed |
+| `SEATS_AVAILABLE` | 409 | A seat is free, so you cannot join the waitlist; hold the seat instead |
 | `HOLD_EXPIRED` | 410 | The hold has ended or its time has run out |
 | `SEATS_SOLD_OUT` | 422 | The seat you asked for is not available: it is taken, or the event is not on sale |
 | `RATE_LIMITED` | 429 | Too many requests from your IP address; wait the seconds in the `Retry-After` header |
@@ -169,7 +170,7 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 24 (retries, backoff and the dead-letter queue) is complete. Built and
+**Current phase:** Phase 25 (waitlist join) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database
@@ -193,9 +194,10 @@ tested so far:
 - an outbox: every hold, hold ending and order writes an event in the same database transaction as the change, so news of a change cannot be lost
 - an outbox relay that sends the waiting events in batches every 5 seconds, so two relays never take the same event; a failed send waits longer each time and is given up on after five tries
 - RabbitMQ: the relay publishes each event to an exchange and waits for RabbitMQ to confirm it, and a consumer reads it from a queue. A message that fails is tried again up to five times with growing waits and then goes to a dead-letter queue, and an event that arrives twice is handled once. For now the consumer only logs it
+- a waitlist: a buyer joins the line of a sold out event (`POST /events/{eventId}/waitlist`) and sees their place (`GET /events/{eventId}/waitlist/me`), first come, first served; nobody is promoted yet
 - GitHub Actions running the tests on pull requests, and on `main` when `pom.xml` changes
 
-Payments and real consumers (email, waitlist) are not built yet.
+Payments, promoting people from the waitlist and real consumers (email) are not built yet.
 
 The full checklist, the current step and the decisions made along the way
 live in [docs/PROGRESS.md](docs/PROGRESS.md).
