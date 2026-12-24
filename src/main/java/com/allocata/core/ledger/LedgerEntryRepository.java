@@ -3,7 +3,9 @@ package com.allocata.core.ledger;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
 
 /**
  * Extends the base Repository instead of JpaRepository on purpose, so no update
@@ -16,4 +18,21 @@ public interface LedgerEntryRepository extends Repository<LedgerEntry, UUID> {
 	List<LedgerEntry> saveAll(Iterable<LedgerEntry> entries);
 
 	List<LedgerEntry> findByTransactionId(UUID transactionId);
+
+	/**
+	 * The sum of the signed amounts of one account of one tenant, or 0 if it has no entries. It is
+	 * a {@code long} because the sum of many whole-cent amounts can be larger than an {@code int}.
+	 */
+	@Query("""
+			select coalesce(sum(entry.amountCents), 0L) from LedgerEntry entry
+			where entry.tenantId = :tenantId and entry.account = :account
+			""")
+	long sumOfAccount(@Param("tenantId") UUID tenantId, @Param("account") String account);
+
+	/** The sum of every entry of one tenant, or 0 if it has none. In a sound ledger it is always 0. */
+	@Query("""
+			select coalesce(sum(entry.amountCents), 0L) from LedgerEntry entry
+			where entry.tenantId = :tenantId
+			""")
+	long sumOfTenant(@Param("tenantId") UUID tenantId);
 }

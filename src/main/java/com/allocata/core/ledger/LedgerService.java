@@ -48,4 +48,27 @@ public class LedgerService {
 				new LedgerEntry(tenantId, transactionId, credit.name(), -amountCents)));
 		return transactionId;
 	}
+
+	/**
+	 * The balance of one account: the sum of all its entries, worked out now from the rows. It is
+	 * never stored, so it cannot drift from the entries. A debit balance is positive and a credit
+	 * balance is negative, the same signs as the rows, so {@code TICKET_REVENUE} is negative after
+	 * sales.
+	 */
+	@Transactional(readOnly = true)
+	public long balance(UUID tenantId, LedgerAccount account) {
+		Objects.requireNonNull(tenantId, "tenantId");
+		Objects.requireNonNull(account, "account");
+		return entries.sumOfAccount(tenantId, account.name());
+	}
+
+	/**
+	 * The sum of every entry of a tenant. Every posting adds up to zero, so this is always 0. A
+	 * different number means the ledger is broken, which is what a later reconciliation looks for.
+	 */
+	@Transactional(readOnly = true)
+	public long total(UUID tenantId) {
+		Objects.requireNonNull(tenantId, "tenantId");
+		return entries.sumOfTenant(tenantId);
+	}
 }
