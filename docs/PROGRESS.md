@@ -29,7 +29,7 @@
 - Phase 27 complete
 - Phase 28 complete
 - Phase 29 complete
-- Next: Phase 30, to be planned
+- Next: Phase 30, step 1 (post a pair of ledger entries)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -290,6 +290,14 @@ Today a buyer who is promoted from the waitlist is never told. The seat is held 
 - [x] A handler for the promotion event: `NotificationHandler` in the `queue` package, added to `EventHandlingConfig`. It looks up the buyer's email from `buyer_id` and sends one message with the time the hold ends. Test that a promotion sends one message to the buyer, that other events are ignored, that an unknown buyer throws, and that a provider that is down or a breaker that is open also throws so the message is tried again (`NotificationHandlerTest`)
 - [x] The whole trip: a buyer is promoted and the message goes through the outbox, RabbitMQ, the retries and the breaker on Postgres, Redis and RabbitMQ containers. Test that a promoted buyer gets exactly one message even when the provider fails the first attempts, and that a provider that stays down sends the event to the dead-letter queue (`NotificationRoundTripTest`)
 - [x] Update this file and the README with what was built and any decisions (Phase 29 built: a buyer promoted from the waitlist gets a message through a fake provider, behind the circuit breaker, and a message that cannot be sent goes through the existing retries to the dead-letter queue; 377 tests pass in total; decisions and known gaps are listed under Decisions)
+
+## Phase 30: The ledger core
+Today the ledger table and its rules exist, but nothing writes to it. The database already blocks edits and requires every transaction to add up to zero. Now the code that uses it is built: a payment is posted as a pair of entries, a balance is worked out by adding up entries, and a mistake is fixed by a reversal, never by an edit. A payment of 5000 cents puts +5000 on `CASH` and -5000 on `TICKET_REVENUE` in one database transaction. There is no endpoint yet; that is Phase 31. Nothing is linked to an order yet either.
+- [ ] Post a pair: `LedgerAccount` (`CASH` and `TICKET_REVENUE`) and `LedgerService.post`, which writes a debit and a credit in one database transaction. Test that a post writes two rows with the same transaction id and opposite signs, that an amount of 0 or less is refused, and that two equal accounts are refused (`LedgerServiceTest`)
+- [ ] Balances by SUM: `LedgerService.balance` adds up the entries of a tenant and an account, with a SUM query in `LedgerEntryRepository` and an index on tenant and account. A balance is never stored. Test that the balance is the sum of the postings, that all accounts of a tenant add up to 0, and that another tenant's entries are not counted (`LedgerBalanceTest`)
+- [ ] Reversals: a new migration adds `reverses_transaction_id` and a unique index, and `LedgerService.reverse` posts a new transaction with every sign flipped. A transaction can be reversed once, and a reversal cannot be reversed. Test that a reversal flips every row and the balance goes back, that the original rows are untouched, that a second reversal and a reversal of a reversal are refused, even when two arrive at the same moment, and that a transaction of another tenant is not found (`LedgerReversalTest`)
+- [ ] Always balanced: many postings, part refunds and reversals, some at the same moment. Test that after 50 threads post and reverse, every transaction adds up to 0 and so does every tenant (`LedgerBalancedTest`)
+- [ ] Update this file and the README with what was built and any decisions
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
