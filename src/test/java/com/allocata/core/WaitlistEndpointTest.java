@@ -16,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -28,8 +29,14 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import com.allocata.core.event.Event;
 import com.allocata.core.event.EventRepository;
+import com.allocata.core.hold.FreeSeatLoader;
+import com.allocata.core.hold.HoldReleaseService;
+import com.allocata.core.hold.HoldService;
+import com.allocata.core.hold.SeatHold;
+import com.allocata.core.hold.SeatHoldRepository;
 import com.allocata.core.seat.Seat;
 import com.allocata.core.seat.SeatRepository;
+import com.allocata.core.security.CurrentUser;
 import com.allocata.core.security.TokenService;
 import com.allocata.core.tenant.Tenant;
 import com.allocata.core.tenant.TenantRepository;
@@ -37,6 +44,7 @@ import com.allocata.core.user.User;
 import com.allocata.core.user.UserRepository;
 import com.allocata.core.user.UserRole;
 import com.allocata.core.waitlist.WaitlistEntryRepository;
+import com.allocata.core.waitlist.WaitlistPromotionService;
 
 /**
  * The join endpoint from end to end: real requests with a real token, down to throwaway
@@ -87,6 +95,21 @@ class WaitlistEndpointTest {
 
 	@Autowired
 	private WaitlistEntryRepository entries;
+
+	@Autowired
+	private HoldService holdService;
+
+	@Autowired
+	private HoldReleaseService releaseService;
+
+	@Autowired
+	private WaitlistPromotionService promotion;
+
+	@Autowired
+	private SeatHoldRepository holds;
+
+	@Autowired
+	private FreeSeatLoader loader;
 
 	// Promotion and cancelling are not built yet, so tests change the status with plain SQL.
 	@Autowired
@@ -180,7 +203,9 @@ class WaitlistEndpointTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.event_id").value(event.getId().toString()))
 				.andExpect(jsonPath("$.data.position").value(2))
-				.andExpect(jsonPath("$.data.status").value("WAITING"));
+				.andExpect(jsonPath("$.data.status").value("WAITING"))
+				.andExpect(jsonPath("$.data.hold_id").doesNotExist())
+				.andExpect(jsonPath("$.data.expires_at").doesNotExist());
 	}
 
 	@Test
@@ -211,10 +236,43 @@ class WaitlistEndpointTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.status").value("PROMOTED"))
 				.andExpect(jsonPath("$.data.event_id").value(event.getId().toString()))
-				.andExpect(jsonPath("$.data.position").doesNotExist());
+				.andExpect(jsonPath("$.data.position").doesNotExist())
+				// The status was changed with SQL, so there is no hold to show.
+				.andExpect(jsonPath("$.data.hold_id").doesNotExist());
 		place(event, cancelled).andExpect(status().isNotFound());
 		// The two who left no longer stand in front of the buyer who is still waiting.
 		place(event, waiting).andExpect(status().isOk()).andExpect(jsonPath("$.data.position").value(1));
+	}
+
+	@Test
+	void aPromotedBuyerSeesTheHoldAndCanCheckOutWithIt() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant);
+		Seat seat = seats.save(new Seat(tenant.getId(), event.getId(), "A1", 5000));
+		loader.load();
+		User holder = newUser(tenant, UserRole.BUYER);
+		User waiting = newUser(tenant, UserRole.BUYER);
+		SeatHold first = holdService.hold(asCurrent(holder), event.getId(), seat.getId());
+		join(event, waiting).andExpect(status().isCreated());
+		releaseService.release(asCurrent(holder), first.getId());
+		promotion.promoteNext(tenant.getId(), event.getId(), seat.getId());
+		SeatHold promotedHold = holds.findActiveByBuyerAndEvent(tenant.getId(), event.getId(), waiting.getId()).get(0);
+
+		// The buyer is told the status, the hold and when it ends, and has no place in the line.
+		place(event, waiting)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.status").value("PROMOTED"))
+				.andExpect(jsonPath("$.data.hold_id").value(promotedHold.getId().toString()))
+				.andExpect(jsonPath("$.data.expires_at").exists())
+				.andExpect(jsonPath("$.data.position").doesNotExist());
+
+		// The hold is a real hold, so the buyer pays with the ordinary checkout.
+		mockMvc.perform(post("/orders")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.issue(waiting))
+				.header("Idempotency-Key", UUID.randomUUID().toString())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"hold_id\": \"" + promotedHold.getId() + "\"}"))
+				.andExpect(status().isCreated());
 	}
 
 	@Test
@@ -284,5 +342,9 @@ class WaitlistEndpointTest {
 	private void setStatus(Event event, User user, String status) {
 		jdbc.update("update waitlist_entries set status = ? where event_id = ? and user_id = ?",
 				status, event.getId(), user.getId());
+	}
+
+	private CurrentUser asCurrent(User user) {
+		return new CurrentUser(user.getId(), user.getTenantId(), user.getRole());
 	}
 }

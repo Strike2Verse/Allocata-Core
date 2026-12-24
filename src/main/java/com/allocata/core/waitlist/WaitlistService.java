@@ -11,6 +11,8 @@ import com.allocata.core.api.ErrorCode;
 import com.allocata.core.event.Event;
 import com.allocata.core.event.EventRepository;
 import com.allocata.core.event.EventStatus;
+import com.allocata.core.hold.SeatHold;
+import com.allocata.core.hold.SeatHoldRepository;
 import com.allocata.core.seat.SeatRepository;
 import com.allocata.core.seat.SeatStatus;
 import com.allocata.core.security.CurrentUser;
@@ -29,11 +31,14 @@ public class WaitlistService {
 	private final EventRepository events;
 	private final SeatRepository seats;
 	private final WaitlistEntryRepository entries;
+	private final SeatHoldRepository holds;
 
-	public WaitlistService(EventRepository events, SeatRepository seats, WaitlistEntryRepository entries) {
+	public WaitlistService(EventRepository events, SeatRepository seats, WaitlistEntryRepository entries,
+			SeatHoldRepository holds) {
 		this.events = events;
 		this.seats = seats;
 		this.entries = entries;
+		this.holds = holds;
 	}
 
 	/**
@@ -70,19 +75,24 @@ public class WaitlistService {
 
 	/**
 	 * Where the buyer stands. A WAITING buyer gets their place in the line. A PROMOTED buyer has
-	 * left the line and is told so, with the place 0. A cancelled buyer, or one who never joined,
+	 * left the line and is told so, with the place 0 and the hold on the freed seat. A cancelled buyer, or one who never joined,
 	 * is not on the list. The answer is never a new entry.
 	 *
 	 * @throws ApiException {@code NOT_FOUND} if the event is not in the buyer's tenant or the buyer is not on the list
 	 */
-	public WaitlistJoin place(CurrentUser user, UUID eventId) {
+	public WaitlistPlace place(CurrentUser user, UUID eventId) {
 		events.findByIdAndTenantId(eventId, user.tenantId())
 				.orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "Event not found"));
 		WaitlistEntry entry = entries.findByEventIdAndUserId(eventId, user.userId())
 				.filter(found -> found.getStatus() != WaitlistStatus.CANCELLED)
 				.orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "You are not on this waitlist"));
-		long position = entry.getStatus() == WaitlistStatus.WAITING ? positionOf(entry) : 0;
-		return new WaitlistJoin(entry, position, false);
+		if (entry.getStatus() == WaitlistStatus.WAITING) {
+			return new WaitlistPlace(entry, positionOf(entry), null);
+		}
+		// A promoted buyer has the freed seat on hold. The hold is gone if it has already ended.
+		SeatHold hold = holds.findActiveByBuyerAndEvent(user.tenantId(), eventId, user.userId()).stream()
+				.findFirst().orElse(null);
+		return new WaitlistPlace(entry, 0, hold);
 	}
 
 	private WaitlistJoin alreadyWaiting(WaitlistEntry entry) {

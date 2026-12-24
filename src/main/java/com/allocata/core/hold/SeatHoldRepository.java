@@ -25,4 +25,17 @@ public interface SeatHoldRepository extends JpaRepository<SeatHold, UUID> {
 
 	/** For the expiry sweep: ACTIVE holds whose time has run out. */
 	List<SeatHold> findByStatusAndExpiresAtBefore(HoldStatus status, Instant time);
+
+	/**
+	 * The ACTIVE holds a buyer has on any seat of one event, the latest first. The buyer holds one
+	 * seat per event, so this has at most one entry.
+	 */
+	@Query("""
+			select hold from SeatHold hold, Seat seat
+			where seat.id = hold.seatId and seat.tenantId = :tenantId and seat.eventId = :eventId
+			and hold.tenantId = :tenantId and hold.userId = :userId and hold.status = com.allocata.core.hold.HoldStatus.ACTIVE
+			order by hold.expiresAt desc
+			""")
+	List<SeatHold> findActiveByBuyerAndEvent(@Param("tenantId") UUID tenantId, @Param("eventId") UUID eventId,
+			@Param("userId") UUID userId);
 }
