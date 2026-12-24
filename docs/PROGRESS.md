@@ -28,7 +28,8 @@
 - Phase 26 complete
 - Phase 27 complete
 - Phase 28 complete
-- Next: Phase 29, step 1 (the fake notification provider)
+- Phase 29 complete
+- Next: Phase 30, to be planned
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -284,11 +285,11 @@ Today nothing protects us from a service that is down. If an email or SMS provid
 
 ## Phase 29: A notification worker
 Today a buyer who is promoted from the waitlist is never told. The seat is held for them, but nobody sends a message. Now a worker sends a message through a fake provider, which we write ourselves: no real email or SMS service, no account. The provider can be switched to "down", and the calls to it go through the circuit breaker of the last phase. Only the `WAITLIST_PROMOTED` event sends a message for now. A message that cannot be sent makes the handler throw, so the retries and the dead-letter queue we already have take over, and no second retry queue is built. The email address is looked up from the buyer in the database, and the address and the text are never written to the log.
-- [ ] The message and the fake provider: `Notification` (recipient, subject, text), `NotificationProvider`, `FakeNotificationProvider` and `NotificationException`. The fake keeps the last 100 messages it sent and can be switched to down. Test that a sent message is recorded, that a provider set to down throws, and that only the last 100 are kept (`FakeNotificationProviderTest`)
-- [ ] Send through the breaker: `NotificationSender` calls the provider inside `CircuitBreakerFactory.named("notification")`. Test that the provider is called while it works, and that after 20 failed sends the breaker opens and the provider is no longer called (`NotificationSenderTest`)
-- [ ] A handler for the promotion event: `NotificationHandler` in the `queue` package, added to `EventHandlingConfig`. It looks up the buyer's email from `buyer_id` and sends one message with the time the hold ends. Test that a promotion sends one message to the buyer, that other events are ignored, that an unknown buyer throws, and that a provider that is down or a breaker that is open also throws so the message is tried again (`NotificationHandlerTest`)
-- [ ] The whole trip: a buyer is promoted and the message goes through the outbox, RabbitMQ, the retries and the breaker on Postgres, Redis and RabbitMQ containers. Test that a promoted buyer gets exactly one message even when the provider fails the first attempts, and that a provider that stays down sends the event to the dead-letter queue (`NotificationRoundTripTest`)
-- [ ] Update this file and the README with what was built and any decisions
+- [x] The message and the fake provider: `Notification` (recipient, subject, text), `NotificationProvider`, `FakeNotificationProvider` and `NotificationException`. The fake keeps the last 100 messages it sent and can be switched to down. Test that a sent message is recorded, that a provider set to down throws, and that only the last 100 are kept (`FakeNotificationProviderTest`)
+- [x] Send through the breaker: `NotificationSender` calls the provider inside `CircuitBreakerFactory.named("notification")`. Test that the provider is called while it works, and that after 20 failed sends the breaker opens and the provider is no longer called (`NotificationSenderTest`)
+- [x] A handler for the promotion event: `NotificationHandler` in the `queue` package, added to `EventHandlingConfig`. It looks up the buyer's email from `buyer_id` and sends one message with the time the hold ends. Test that a promotion sends one message to the buyer, that other events are ignored, that an unknown buyer throws, and that a provider that is down or a breaker that is open also throws so the message is tried again (`NotificationHandlerTest`)
+- [x] The whole trip: a buyer is promoted and the message goes through the outbox, RabbitMQ, the retries and the breaker on Postgres, Redis and RabbitMQ containers. Test that a promoted buyer gets exactly one message even when the provider fails the first attempts, and that a provider that stays down sends the event to the dead-letter queue (`NotificationRoundTripTest`)
+- [x] Update this file and the README with what was built and any decisions (Phase 29 built: a buyer promoted from the waitlist gets a message through a fake provider, behind the circuit breaker, and a message that cannot be sent goes through the existing retries to the dead-letter queue; 377 tests pass in total; decisions and known gaps are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -675,3 +676,28 @@ Today a buyer who is promoted from the waitlist is never told. The seat is held 
   The race test holds the canary inside its call with a latch, so the other threads really arrive while it runs. It uses 32
   threads instead of the 20 of the plan, and checks 31 are refused.
 - A demo, a metrics gauge for the state and a dashboard were left out. The log line is the only way to watch a breaker for now.
+- Phase 29 sends one kind of message: when a buyer is promoted from the waitlist, `NotificationHandler` reacts to
+  `WAITLIST_PROMOTED` and tells them a seat is held until a given time. It is a separate event from the one that makes the
+  promotion, so a message that cannot be sent is tried again by itself and never undoes the promotion. The text is a fixed
+  English sentence, with no templates or languages yet, and nothing is sent when a claim window is about to end.
+- `FakeNotificationProvider` is the only provider. No real email or SMS service is called and no account is needed. It keeps
+  the last 100 messages in memory, can be switched to down, and counts the messages sent and the sends it refused, so tests
+  can see them.
+- The event holds ids and a time, no address. The handler looks the buyer up by `buyer_id`, and a user of another tenant is
+  treated as unknown. `Notification.toString` hides the address and the text, and the logs never hold them or the message of
+  an error.
+- `NotificationSender` calls the provider inside the breaker named `notification`, with the default settings of Phase 28 (20
+  calls, more than 50 percent, a 30 second cooldown). All senders of one application instance share that breaker. It is the
+  first user of the circuit breaker.
+- There is no second retry queue. The handler throws, so the consumer's retries run (5 tries, waiting 1, 2, 4 and 8 seconds)
+  and then the message goes to the dead-letter queue. A buyer who is unknown, or an event without `buyer_id` or `expires_at`,
+  can never work, but it still goes through the 5 tries before the dead-letter queue. That wastes a few seconds and keeps the
+  code simple.
+- Known gaps. The send runs inside the database transaction of the deduplicating handler; that is fine for a fake that answers
+  at once, but a real provider would need the call moved out. A message can be sent twice: if the send works and the database
+  fails right after, the event is tried again. The retries last about 15 seconds in all, shorter than the 30 second
+  cooldown of the breaker, so an outage longer than that ends in the dead-letter queue, and a refused send still uses up one
+  of the 5 tries. Replaying the dead-letter queue is not built yet.
+- `NotificationRoundTripTest` runs the whole trip on Postgres, Redis and RabbitMQ containers, with the retry waits cut to 200
+  ms to 1 s, and takes about 25 seconds. The breaker does not open in it, because so few failures cannot trip a window of 20;
+  the opening is covered by `NotificationSenderTest` and `NotificationHandlerTest`. A demo was left out again.
