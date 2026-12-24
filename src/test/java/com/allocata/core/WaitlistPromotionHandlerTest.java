@@ -260,7 +260,7 @@ class WaitlistPromotionHandlerTest {
 	/** An event as the consumer receives it. The same arguments give a new id, so build it once to repeat it. */
 	private ReceivedEvent ended(String type, Tenant tenant, Event event) {
 		String payload = "{\"event_id\":\"" + event.getId() + "\",\"seat_id\":\"" + UUID.randomUUID()
-				+ "\",\"hold_id\":\"" + UUID.randomUUID() + "\"}";
+				+ "\",\"buyer_id\":\"" + UUID.randomUUID() + "\",\"hold_id\":\"" + UUID.randomUUID() + "\"}";
 		return new ReceivedEvent(type, UUID.randomUUID().toString(), tenant.getId().toString(), payload);
 	}
 

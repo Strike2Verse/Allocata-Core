@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.allocata.core.hold.HoldService;
 import com.allocata.core.hold.SeatHold;
+import com.allocata.core.hold.SeatHoldRepository;
 import com.allocata.core.outbox.OutboxEventTypes;
 import com.allocata.core.outbox.OutboxWriter;
 
@@ -29,13 +30,15 @@ public class WaitlistPromotionService {
 	private final WaitlistEntryRepository entries;
 	private final OutboxWriter outbox;
 	private final HoldService holds;
+	private final SeatHoldRepository holdRows;
 	private final Duration claimWindow;
 
 	public WaitlistPromotionService(WaitlistEntryRepository entries, OutboxWriter outbox, HoldService holds,
-			@Value("${allocata.waitlist.claim-window:48h}") Duration claimWindow) {
+			SeatHoldRepository holdRows, @Value("${allocata.waitlist.claim-window:48h}") Duration claimWindow) {
 		this.entries = entries;
 		this.outbox = outbox;
 		this.holds = holds;
+		this.holdRows = holdRows;
 		this.claimWindow = claimWindow;
 	}
 
@@ -69,5 +72,23 @@ public class WaitlistPromotionService {
 		details.put("expires_at", hold.get().getExpiresAt());
 		outbox.add(entry.getTenantId(), OutboxEventTypes.WAITLIST_PROMOTED, entry.getId(), details);
 		return Optional.of(entry);
+	}
+
+	/**
+	 * A hold of this buyer has ended. If the buyer was promoted and holds no seat of the event any
+	 * more, the claim window is over for them: the entry becomes EXPIRED. A buyer who still holds a
+	 * seat of the event is left alone, because the hold that ended was an older one.
+	 *
+	 * @return true if an entry was expired
+	 */
+	@Transactional
+	public boolean expirePromotion(UUID tenantId, UUID eventId, UUID buyerId) {
+		Optional<WaitlistEntry> promoted = entries.findByEventIdAndUserId(eventId, buyerId)
+				.filter(entry -> entry.getTenantId().equals(tenantId) && entry.getStatus() == WaitlistStatus.PROMOTED);
+		if (promoted.isEmpty() || !holdRows.findActiveByBuyerAndEvent(tenantId, eventId, buyerId).isEmpty()) {
+			return false;
+		}
+		promoted.get().expire();
+		return true;
 	}
 }

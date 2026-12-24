@@ -96,8 +96,16 @@ class WaitlistConstraintsTest {
 	void entryWithUnknownStatusIsRejected() throws Exception {
 		Fixture fixture = newFixture();
 
-		assertRejected(() -> insertEntry(fixture.tenantId(), fixture.eventId(), fixture.userId(), "EXPIRED"),
+		assertRejected(() -> insertEntry(fixture.tenantId(), fixture.eventId(), fixture.userId(), "FULFILLED"),
 				CHECK_VIOLATION);
+	}
+
+	@Test
+	void anExpiredEntryIsAllowed() throws Exception {
+		Fixture fixture = newFixture();
+
+		// A promoted buyer who misses the claim window becomes EXPIRED (migration V20).
+		assertThat(insertEntry(fixture.tenantId(), fixture.eventId(), fixture.userId(), "EXPIRED")).isNotNull();
 	}
 
 	/** Runs the insert and expects Postgres to refuse it with the given error code. */

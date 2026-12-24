@@ -276,6 +276,25 @@ class WaitlistEndpointTest {
 	}
 
 	@Test
+	void aBuyerWhoMissedTheClaimWindowSeesExpired() throws Exception {
+		Tenant tenant = newTenant();
+		Event event = soldOutEvent(tenant);
+		User late = newUser(tenant, UserRole.BUYER);
+		join(event, late).andExpect(status().isCreated());
+		setStatus(event, late, "EXPIRED");
+
+		place(event, late)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.status").value("EXPIRED"))
+				.andExpect(jsonPath("$.data.position").doesNotExist())
+				.andExpect(jsonPath("$.data.hold_id").doesNotExist());
+		// Joining again is not allowed once the entry is no longer WAITING.
+		join(event, late)
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.error.code").value("INVALID_STATE_TRANSITION"));
+	}
+
+	@Test
 	void anAdminCannotAskForAPlace() throws Exception {
 		Tenant tenant = newTenant();
 		Event event = soldOutEvent(tenant);
