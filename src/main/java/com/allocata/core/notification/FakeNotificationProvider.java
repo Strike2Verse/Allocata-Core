@@ -21,11 +21,13 @@ public class FakeNotificationProvider implements NotificationProvider {
 
 	private final Deque<Notification> sent = new ArrayDeque<>();
 	private long totalSent;
+	private long failedSends;
 	private boolean down;
 
 	@Override
 	public synchronized void send(Notification notification) {
 		if (down) {
+			failedSends++;
 			throw new NotificationException("The notification provider is down");
 		}
 		if (sent.size() == KEEP_LAST) {
@@ -50,10 +52,16 @@ public class FakeNotificationProvider implements NotificationProvider {
 		return totalSent;
 	}
 
+	/** How many sends were refused because the provider was down. Tests use it to see the retries. */
+	public synchronized long failedSends() {
+		return failedSends;
+	}
+
 	/** Forgets all messages and makes the provider work again. Tests use it to start clean. */
 	public synchronized void reset() {
 		sent.clear();
 		totalSent = 0;
+		failedSends = 0;
 		down = false;
 	}
 }

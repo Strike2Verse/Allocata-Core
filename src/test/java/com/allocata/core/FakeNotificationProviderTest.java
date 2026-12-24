@@ -31,6 +31,7 @@ class FakeNotificationProviderTest {
 		assertThatThrownBy(() -> provider.send(message(1))).isInstanceOf(NotificationException.class);
 		assertThat(provider.sentMessages()).isEmpty();
 		assertThat(provider.totalSent()).isZero();
+		assertThat(provider.failedSends()).isEqualTo(1);
 
 		provider.setDown(false);
 		provider.send(message(2));
