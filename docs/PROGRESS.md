@@ -27,7 +27,7 @@
 - Phase 25 complete
 - Phase 26 complete
 - Phase 27 complete
-- Next: Phase 28, to be planned
+- Next: Phase 28, step 1 (the circuit breaker states)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -271,6 +271,15 @@ Today a promoted buyer only gets a status, and anyone can still take the free se
 - [x] Passing it on: when the hold of a promoted buyer ends, by expiring or by being released, their entry becomes EXPIRED (migration `V20`) and the seat goes to the next buyer. Test with a short window that buyers 1, 2 and 3 are promoted one after another and that an EXPIRED buyer is not in the line (`WaitlistCascadeTest`)
 - [x] The whole trip with a short window: a promoted buyer lets the window pass, the next buyer is promoted and holds the seat, on Postgres, Redis and RabbitMQ containers (`WaitlistClaimRoundTripTest`)
 - [x] Update this file and the README with what was built and any decisions (Phase 27 built: the freed seat is held for the promoted buyer for a claim window, the buyer sees the hold, and a buyer who lets the window pass becomes EXPIRED so the seat goes to the next one; 334 tests pass in total; decisions are listed under Decisions)
+
+## Phase 28: A circuit breaker
+Today nothing protects us from a service that is down. If an email or SMS provider stops answering, every call waits for it and the whole app can freeze. A circuit breaker stops calling a service that keeps failing, answers at once instead, and tries again carefully later. It is written by hand, with no library. The notification worker of the next phase will use it. The numbers are: it opens when more than 50% of the last 20 calls failed, it stays open for a 30 second cooldown, and then it lets one canary call through.
+- [ ] States and a closed breaker: `BreakerState` (CLOSED, OPEN, HALF_OPEN) and `CircuitBreaker.call`. While closed, a call goes through and its result is recorded in `CallWindow`, which keeps only the last 20 outcomes. A failure is rethrown to the caller and counted. Test that a call returns its result, that a failure is rethrown and counted, and that the window keeps only the last 20 (`CircuitBreakerTest`)
+- [ ] Tripping: with 20 samples and more than 50% failed, the breaker becomes OPEN. While open, a call fails fast with `CircuitOpenException` and the real call is not made. Test that 11 failures out of 20 trip it, that exactly 10 do not, and that fewer than 20 samples never trip it (`CircuitBreakerTest`)
+- [ ] Cooldown and canary: after 30 seconds the breaker is HALF_OPEN and lets one canary call through. A success closes it with a fresh window, and a failure opens it again with a new cooldown. The clock is injected, so tests move time instead of waiting. Test that it is still open at 29 seconds, that the canary goes through at 30, and that a success closes it and a failure reopens it (`CircuitBreakerRecoveryTest`)
+- [ ] One canary at a time: when many calls arrive together while the breaker is HALF_OPEN, only one is the canary and the rest fail fast, and the state changes are thread safe. Test that 20 threads at the same moment call the provider once and that 19 fail fast (`CircuitBreakerRaceTest`)
+- [ ] Settings and logging: `allocata.breaker.*` for the failure rate, the window size and the cooldown, and a factory that makes named breakers for later phases. Each state change is logged with the name and the counts, never any data. Test that the settings apply and that the state changes are logged (`CircuitBreakerSettingsTest`)
+- [ ] Update this file and the README with what was built and any decisions
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
