@@ -5,13 +5,16 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.function.Supplier;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 /**
  * Wraps calls to a service that can fail, such as an email provider, and remembers how the last
  * calls went.
  *
  * <ul>
- * <li>CLOSED: calls go through. When more than half of the remembered calls failed, the breaker
- * opens.</li>
+ * <li>CLOSED: calls go through. When more than the allowed share of the remembered calls failed
+ * (half by default), the breaker opens.</li>
  * <li>OPEN: a call fails at once with {@link CircuitOpenException} and the real call is not made.
  * This lasts for the cooldown.</li>
  * <li>HALF_OPEN: after the cooldown, one call is let through as a test, called the canary. If it
@@ -25,23 +28,32 @@ import java.util.function.Supplier;
  *
  * <p>The cooldown is measured when a call arrives. Nothing runs in the background, so
  * {@link #state()} says OPEN until the first call after the cooldown.
+ *
+ * <p>Every change of state is logged with the breaker name and the counts. The log never holds the
+ * arguments, results or exception messages of the calls, because they may be personal data.
  */
 public class CircuitBreaker {
+
+	private static final Logger log = LoggerFactory.getLogger(CircuitBreaker.class);
 
 	/** How long an open breaker refuses calls before it lets a canary through. */
 	public static final Duration DEFAULT_COOLDOWN = Duration.ofSeconds(30);
 
+	/** The breaker opens when more than this share of the remembered calls failed. */
+	public static final int DEFAULT_FAILURE_RATE_PERCENT = 50;
+
 	private final String name;
 	private final CallWindow window;
 	private final int windowSize;
+	private final int failureRatePercent;
 	private final Duration cooldown;
 	private final Clock clock;
-	/** The three fields below are guarded by {@code synchronized (window)}, like the window itself. */
+	/** The two fields below are guarded by {@code synchronized (window)}, like the window itself. */
 	private BreakerState state = BreakerState.CLOSED;
 	private Instant openedAt;
 
 	/**
-	 * A breaker with the default cooldown and the real clock.
+	 * A breaker with the default failure rate and cooldown and the real clock.
 	 *
 	 * @param name       tells breakers apart in logs, for example "notification"
 	 * @param windowSize how many of the latest calls are remembered
@@ -50,16 +62,40 @@ public class CircuitBreaker {
 		this(name, windowSize, DEFAULT_COOLDOWN, Clock.systemUTC());
 	}
 
-	/**
-	 * @param cooldown how long the breaker stays open before it lets a canary through
-	 * @param clock    tells the time; a test passes a clock it can move by hand
-	 */
+	/** A breaker with the default failure rate. */
 	public CircuitBreaker(String name, int windowSize, Duration cooldown, Clock clock) {
+		this(name, windowSize, DEFAULT_FAILURE_RATE_PERCENT, cooldown, clock);
+	}
+
+	/**
+	 * @param failureRatePercent the breaker opens when more than this percent of the remembered
+	 *                           calls failed, from 1 to 99
+	 * @param cooldown           how long the breaker stays open before it lets a canary through
+	 * @param clock              tells the time; a test passes a clock it can move by hand
+	 */
+	public CircuitBreaker(String name, int windowSize, int failureRatePercent, Duration cooldown, Clock clock) {
+		checkSettings(windowSize, failureRatePercent, cooldown);
 		this.name = name;
 		this.window = new CallWindow(windowSize);
 		this.windowSize = windowSize;
+		this.failureRatePercent = failureRatePercent;
 		this.cooldown = cooldown;
 		this.clock = clock;
+	}
+
+	/** Refuses settings that make no sense, with a message that names the setting. */
+	static void checkSettings(int windowSize, int failureRatePercent, Duration cooldown) {
+		if (windowSize < 1) {
+			throw new IllegalArgumentException("The breaker window must remember at least one call, not " + windowSize);
+		}
+		// 0 would open it on any failure, and 100 could never be passed, so it would never open.
+		if (failureRatePercent < 1 || failureRatePercent > 99) {
+			throw new IllegalArgumentException(
+					"The breaker failure rate must be from 1 to 99 percent, not " + failureRatePercent);
+		}
+		if (cooldown == null || cooldown.isZero() || cooldown.isNegative()) {
+			throw new IllegalArgumentException("The breaker cooldown must be greater than zero");
+		}
 	}
 
 	/**
@@ -128,6 +164,7 @@ public class CircuitBreaker {
 					}
 					// The cooldown is over. This call is the canary; the lock makes sure only one is.
 					state = BreakerState.HALF_OPEN;
+					log.info("Circuit breaker '{}' is half open: the cooldown is over, one test call goes through", name);
 					return true;
 				default:
 					// HALF_OPEN: the canary is still running.
@@ -143,9 +180,11 @@ public class CircuitBreaker {
 					// The service is back. Start with a clean memory, so old failures do not count.
 					window.clear();
 					state = BreakerState.CLOSED;
+					log.info("Circuit breaker '{}' closed: the test call worked", name);
 				}
 				else {
 					open();
+					log.warn("Circuit breaker '{}' opened again: the test call failed", name);
 				}
 				return;
 			}
@@ -155,9 +194,11 @@ public class CircuitBreaker {
 			}
 			window.record(success);
 			boolean full = window.size() == windowSize;
-			// failures * 2 > size means "more than half". Exactly half does not open it.
-			if (full && window.failures() * 2 > windowSize) {
+			// For 50 percent of 20 calls, 10 failures do not open it and 11 do.
+			if (full && window.failures() * 100 > failureRatePercent * windowSize) {
 				open();
+				log.warn("Circuit breaker '{}' opened: {} of the last {} calls failed", name, window.failures(),
+						window.size());
 			}
 		}
 	}
