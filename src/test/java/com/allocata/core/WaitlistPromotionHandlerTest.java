@@ -2,15 +2,19 @@ package com.allocata.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
@@ -22,11 +26,15 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import com.allocata.core.event.Event;
+import com.allocata.core.hold.SeatHold;
+import com.allocata.core.hold.HoldService;
 import com.allocata.core.event.EventRepository;
 import com.allocata.core.outbox.OutboxEventRepository;
 import com.allocata.core.outbox.OutboxEventTypes;
@@ -115,6 +123,21 @@ class WaitlistPromotionHandlerTest {
 
 	@Autowired
 	private JdbcTemplate jdbc;
+
+	// The real hold needs Redis. These tests are about the promotion, so the hold always succeeds
+	// here. The real hold is tested in WaitlistClaimWindowTest.
+	@MockitoBean
+	private HoldService holds;
+
+	@BeforeEach
+	void holdsAlwaysSucceed() {
+		when(holds.holdForPromotion(any(), any(), any(), any(), any())).thenAnswer(call -> {
+			SeatHold hold = new SeatHold(call.getArgument(0), call.getArgument(2), call.getArgument(3),
+					Instant.now().plus(1, ChronoUnit.HOURS));
+			ReflectionTestUtils.setField(hold, "id", UUID.randomUUID());
+			return Optional.of(hold);
+		});
+	}
 
 	@AfterEach
 	void clean() {
@@ -236,7 +259,8 @@ class WaitlistPromotionHandlerTest {
 
 	/** An event as the consumer receives it. The same arguments give a new id, so build it once to repeat it. */
 	private ReceivedEvent ended(String type, Tenant tenant, Event event) {
-		String payload = "{\"event_id\":\"" + event.getId() + "\",\"hold_id\":\"" + UUID.randomUUID() + "\"}";
+		String payload = "{\"event_id\":\"" + event.getId() + "\",\"seat_id\":\"" + UUID.randomUUID()
+				+ "\",\"hold_id\":\"" + UUID.randomUUID() + "\"}";
 		return new ReceivedEvent(type, UUID.randomUUID().toString(), tenant.getId().toString(), payload);
 	}
 
