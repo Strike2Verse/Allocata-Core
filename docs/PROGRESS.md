@@ -27,7 +27,8 @@
 - Phase 25 complete
 - Phase 26 complete
 - Phase 27 complete
-- Next: Phase 28, step 1 (the circuit breaker states)
+- Phase 28 complete
+- Next: Phase 29, to be planned
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -274,12 +275,12 @@ Today a promoted buyer only gets a status, and anyone can still take the free se
 
 ## Phase 28: A circuit breaker
 Today nothing protects us from a service that is down. If an email or SMS provider stops answering, every call waits for it and the whole app can freeze. A circuit breaker stops calling a service that keeps failing, answers at once instead, and tries again carefully later. It is written by hand, with no library. The notification worker of the next phase will use it. The numbers are: it opens when more than 50% of the last 20 calls failed, it stays open for a 30 second cooldown, and then it lets one canary call through.
-- [ ] States and a closed breaker: `BreakerState` (CLOSED, OPEN, HALF_OPEN) and `CircuitBreaker.call`. While closed, a call goes through and its result is recorded in `CallWindow`, which keeps only the last 20 outcomes. A failure is rethrown to the caller and counted. Test that a call returns its result, that a failure is rethrown and counted, and that the window keeps only the last 20 (`CircuitBreakerTest`)
-- [ ] Tripping: with 20 samples and more than 50% failed, the breaker becomes OPEN. While open, a call fails fast with `CircuitOpenException` and the real call is not made. Test that 11 failures out of 20 trip it, that exactly 10 do not, and that fewer than 20 samples never trip it (`CircuitBreakerTest`)
-- [ ] Cooldown and canary: after 30 seconds the breaker is HALF_OPEN and lets one canary call through. A success closes it with a fresh window, and a failure opens it again with a new cooldown. The clock is injected, so tests move time instead of waiting. Test that it is still open at 29 seconds, that the canary goes through at 30, and that a success closes it and a failure reopens it (`CircuitBreakerRecoveryTest`)
-- [ ] One canary at a time: when many calls arrive together while the breaker is HALF_OPEN, only one is the canary and the rest fail fast, and the state changes are thread safe. Test that 20 threads at the same moment call the provider once and that 19 fail fast (`CircuitBreakerRaceTest`)
-- [ ] Settings and logging: `allocata.breaker.*` for the failure rate, the window size and the cooldown, and a factory that makes named breakers for later phases. Each state change is logged with the name and the counts, never any data. Test that the settings apply and that the state changes are logged (`CircuitBreakerSettingsTest`)
-- [ ] Update this file and the README with what was built and any decisions
+- [x] States and a closed breaker: `BreakerState` (CLOSED, OPEN, HALF_OPEN) and `CircuitBreaker.call`. While closed, a call goes through and its result is recorded in `CallWindow`, which keeps only the last 20 outcomes. A failure is rethrown to the caller and counted. Test that a call returns its result, that a failure is rethrown and counted, and that the window keeps only the last 20 (`CircuitBreakerTest`)
+- [x] Tripping: with 20 samples and more than 50% failed, the breaker becomes OPEN. While open, a call fails fast with `CircuitOpenException` and the real call is not made. Test that 11 failures out of 20 trip it, that exactly 10 do not, and that fewer than 20 samples never trip it (`CircuitBreakerTest`)
+- [x] Cooldown and canary: after 30 seconds the breaker is HALF_OPEN and lets one canary call through. A success closes it with a fresh window, and a failure opens it again with a new cooldown. The clock is injected, so tests move time instead of waiting. Test that it is still open at 29 seconds, that the canary goes through at 30, and that a success closes it and a failure reopens it (`CircuitBreakerRecoveryTest`)
+- [x] One canary at a time: when many calls arrive together while the breaker is HALF_OPEN, only one is the canary and the rest fail fast, and the state changes are thread safe. Test that 32 threads at the same moment call the provider once and that 31 fail fast (`CircuitBreakerRaceTest`)
+- [x] Settings and logging: `allocata.breaker.*` for the failure rate, the window size and the cooldown, and a factory that makes named breakers for later phases. Each state change is logged with the name and the counts, never any data. Test that the settings apply and that the state changes are logged (`CircuitBreakerSettingsTest`)
+- [x] Update this file and the README with what was built and any decisions (Phase 28 built: a hand written circuit breaker that opens when more than half of the last 20 calls failed, refuses calls for a cooldown and then tests with one canary call, with settings, a factory for named breakers and a log line at each change of state; 359 tests pass in total; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -641,3 +642,28 @@ Today nothing protects us from a service that is down. If an email or SMS provid
   their own Postgres) showed the cost is starting containers once per class. Sharing them across classes would save the
   most but is risky, because some tests count or delete every row; a cheaper password hash in `BenchSeedTest` is safe and
   saves about a minute. Neither is done yet.
+- Phase 28 is a circuit breaker written by hand, with no library, in the `breaker` package. Nothing uses it yet: the notification
+  worker of the next phase will ask `CircuitBreakerFactory.named("notification")` for its breaker.
+- Any `RuntimeException` from the call counts as a failure, and it goes on to the caller unchanged. There is no list of
+  exceptions that should be ignored, because the only user so far is a provider call where any failure means trouble. A refused
+  call (`CircuitOpenException`) is not counted, so the breaker cannot keep itself open.
+- The window counts calls, not time. The breaker only judges a full window of 20 calls, so fewer than 20 calls can never open
+  it, even if all of them failed. The price is that a service with very little traffic is noticed slowly. The rule uses a whole
+  percent (`allocata.breaker.failure-rate-percent`, 50) and counts "more than" that: 10 failures out of 20 keep it closed and
+  11 open it. A whole number avoids the rounding errors of a fraction such as 0.3.
+- An open breaker refuses calls with `CircuitOpenException` for the cooldown (30 seconds). There is no timer in the
+  background: the cooldown is checked when a call arrives, so `state()` says OPEN until the first call after it.
+- After the cooldown the first call is the canary and the state is HALF_OPEN. It is picked under one lock, so of many threads
+  only one is the canary and the others are refused. One canary that works closes the breaker and wipes the window, so old
+  failures cannot open it again at once. A canary that fails opens it again with a new cooldown. The result of a call that
+  was already running when the breaker opened is ignored. The real call always runs outside the lock.
+- The breaker lives in memory, one for each name in each application instance. Instances do not share state, and a restart
+  starts closed. Sharing it through Redis would be slower and is not needed yet.
+- Each change of state is logged with the name and the counts (`opened: 11 of the last 20 calls failed`), never the result,
+  the arguments or the exception message of a call, because they can hold personal data. Refused calls are not logged, so an
+  open breaker does not flood the log.
+- `CircuitBreakerTest`, `CircuitBreakerRecoveryTest`, `CircuitBreakerRaceTest` and `CircuitBreakerSettingsTest` need no
+  database or containers. A clock the test moves by hand (`MovableClock`) replaces waiting, so they take well under a second.
+  The race test holds the canary inside its call with a latch, so the other threads really arrive while it runs. It uses 32
+  threads instead of the 20 of the plan, and checks 31 are refused.
+- A demo, a metrics gauge for the state and a dashboard were left out. The log line is the only way to watch a breaker for now.
