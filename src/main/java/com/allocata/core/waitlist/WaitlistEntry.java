@@ -60,6 +60,14 @@ public class WaitlistEntry {
 		this.status = WaitlistStatus.PROMOTED;
 	}
 
+	/** The promoted buyer did not take the seat in time. Only a PROMOTED entry can expire. */
+	public void expire() {
+		if (status != WaitlistStatus.PROMOTED) {
+			throw new IllegalStateException("Only a PROMOTED entry can expire, this one is " + status);
+		}
+		this.status = WaitlistStatus.EXPIRED;
+	}
+
 	public UUID getId() {
 		return id;
 	}

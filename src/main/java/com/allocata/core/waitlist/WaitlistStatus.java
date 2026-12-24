@@ -4,5 +4,6 @@ package com.allocata.core.waitlist;
 public enum WaitlistStatus {
 	WAITING,
 	PROMOTED,
-	CANCELLED
+	CANCELLED,
+	EXPIRED
 }

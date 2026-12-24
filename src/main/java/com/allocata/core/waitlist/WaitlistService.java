@@ -75,7 +75,8 @@ public class WaitlistService {
 
 	/**
 	 * Where the buyer stands. A WAITING buyer gets their place in the line. A PROMOTED buyer has
-	 * left the line and is told so, with the place 0 and the hold on the freed seat. A cancelled buyer, or one who never joined,
+	 * left the line and is told so, with the place 0 and the hold on the freed seat. An EXPIRED buyer
+	 * missed the claim window and is told so. A cancelled buyer, or one who never joined,
 	 * is not on the list. The answer is never a new entry.
 	 *
 	 * @throws ApiException {@code NOT_FOUND} if the event is not in the buyer's tenant or the buyer is not on the list
@@ -89,10 +90,14 @@ public class WaitlistService {
 		if (entry.getStatus() == WaitlistStatus.WAITING) {
 			return new WaitlistPlace(entry, positionOf(entry), null);
 		}
-		// A promoted buyer has the freed seat on hold. The hold is gone if it has already ended.
-		SeatHold hold = holds.findActiveByBuyerAndEvent(user.tenantId(), eventId, user.userId()).stream()
-				.findFirst().orElse(null);
-		return new WaitlistPlace(entry, 0, hold);
+		if (entry.getStatus() == WaitlistStatus.PROMOTED) {
+			// A promoted buyer has the freed seat on hold. The hold is gone if it has already ended.
+			SeatHold hold = holds.findActiveByBuyerAndEvent(user.tenantId(), eventId, user.userId()).stream()
+					.findFirst().orElse(null);
+			return new WaitlistPlace(entry, 0, hold);
+		}
+		// EXPIRED: the buyer did not take the seat in time. They are told so, with no place and no hold.
+		return new WaitlistPlace(entry, 0, null);
 	}
 
 	private WaitlistJoin alreadyWaiting(WaitlistEntry entry) {

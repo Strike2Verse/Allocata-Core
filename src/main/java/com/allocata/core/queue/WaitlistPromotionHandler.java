@@ -16,7 +16,8 @@ import tools.jackson.databind.json.JsonMapper;
  * ending, so reacting to it as well would promote two buyers for one seat. Every other event is
  * ignored.
  *
- * <p>The tenant comes from the event's header, and the event id and the freed seat from its payload. An ending event
+ * <p>The tenant comes from the event's header, and the event id, the freed seat and the buyer
+ * whose hold ended from its payload. An ending event
  * without them can never work, so the handler throws and the message is tried again and then
  * sent to the dead-letter queue.
  */
@@ -41,6 +42,10 @@ public class WaitlistPromotionHandler implements OutboxEventHandler {
 		JsonNode payload = json.readTree(event.payload());
 		UUID eventId = uuid(payload.path("event_id").asString(null), "event_id");
 		UUID seatId = uuid(payload.path("seat_id").asString(null), "seat_id");
+		UUID buyerId = uuid(payload.path("buyer_id").asString(null), "buyer_id");
+		// The buyer whose hold ended may have been a promoted one who missed the claim window.
+		// Then the seat goes to the next buyer in line.
+		promotion.expirePromotion(tenantId, eventId, buyerId);
 		promotion.promoteNext(tenantId, eventId, seatId);
 	}
 
