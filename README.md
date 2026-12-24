@@ -170,7 +170,7 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 26 (promoting the first buyer in line) is complete. Built and
+**Current phase:** Phase 27 (the claim window) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database
@@ -194,10 +194,10 @@ tested so far:
 - an outbox: every hold, hold ending and order writes an event in the same database transaction as the change, so news of a change cannot be lost
 - an outbox relay that sends the waiting events in batches every 5 seconds, so two relays never take the same event; a failed send waits longer each time and is given up on after five tries
 - RabbitMQ: the relay publishes each event to an exchange and waits for RabbitMQ to confirm it, and a consumer reads it from a queue. A message that fails is tried again up to five times with growing waits and then goes to a dead-letter queue, and an event that arrives twice is handled once. For now the consumer only logs it
-- a waitlist: a buyer joins the line of a sold out event (`POST /events/{eventId}/waitlist`) and sees their place (`GET /events/{eventId}/waitlist/me`), first come, first served. When a hold ends, the buyer who waited longest is promoted (through the outbox, RabbitMQ and the consumer) and sees the status `PROMOTED`; the seat is not kept for them yet
+- a waitlist: a buyer joins the line of a sold out event (`POST /events/{eventId}/waitlist`) and sees their place (`GET /events/{eventId}/waitlist/me`), first come, first served. When a hold ends, the buyer who waited longest is promoted (through the outbox, RabbitMQ and the consumer) and the freed seat is held for them for a claim window (48 hours by default). They see the status `PROMOTED` with the hold, and check out with it. A buyer who lets the window pass becomes `EXPIRED` and the seat goes to the next buyer
 - GitHub Actions running the tests on pull requests, and on `main` when `pom.xml` changes
 
-Payments, keeping a seat for a promoted buyer and real consumers (email) are not built yet.
+Payments and real consumers (email) are not built yet.
 
 The full checklist, the current step and the decisions made along the way
 live in [docs/PROGRESS.md](docs/PROGRESS.md).
