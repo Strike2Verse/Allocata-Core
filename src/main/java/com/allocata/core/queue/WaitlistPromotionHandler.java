@@ -10,12 +10,13 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Promotes one buyer of the waitlist when a hold ends and its seat is free again. It reacts to
+ * Promotes one buyer of the waitlist when a hold ends and its seat is free again, and holds that
+ * seat for them. It reacts to
  * {@code HOLD_EXPIRED} and {@code HOLD_RELEASED} only. {@code ORDER_CANCELLED} follows the same
  * ending, so reacting to it as well would promote two buyers for one seat. Every other event is
  * ignored.
  *
- * <p>The tenant comes from the event's header and the event id from its payload. An ending event
+ * <p>The tenant comes from the event's header, and the event id and the freed seat from its payload. An ending event
  * without them can never work, so the handler throws and the message is tried again and then
  * sent to the dead-letter queue.
  */
@@ -39,7 +40,8 @@ public class WaitlistPromotionHandler implements OutboxEventHandler {
 		UUID tenantId = uuid(event.tenantId(), "tenant id");
 		JsonNode payload = json.readTree(event.payload());
 		UUID eventId = uuid(payload.path("event_id").asString(null), "event_id");
-		promotion.promoteNext(tenantId, eventId);
+		UUID seatId = uuid(payload.path("seat_id").asString(null), "seat_id");
+		promotion.promoteNext(tenantId, eventId, seatId);
 	}
 
 	private static UUID uuid(String text, String what) {

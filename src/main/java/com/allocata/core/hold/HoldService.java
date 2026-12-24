@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -72,7 +73,7 @@ public class HoldService {
 		}
 
 		try {
-			return transaction.execute(status -> save(tenantId, eventId, seatId, buyerId));
+			return transaction.execute(status -> save(tenantId, eventId, seatId, buyerId, HOLD_TIME));
 		}
 		catch (EventNotOnSaleException e) {
 			// The event was closed after the claim. Nothing is offered any more, so only the buyer is removed.
@@ -90,8 +91,40 @@ public class HoldService {
 		}
 	}
 
+	/**
+	 * Holds a freed seat for a buyer who was promoted from the waitlist, for the given length of
+	 * time. It is called inside a transaction that the caller already has open, so the hold is
+	 * saved or lost together with the promotion. Redis is asked first, as in {@link #hold}.
+	 *
+	 * @return the hold, or empty if the buyer cannot have the seat: someone else took it, the
+	 *         buyer already holds a seat of this event, or the event is no longer on sale
+	 */
+	public Optional<SeatHold> holdForPromotion(UUID tenantId, UUID eventId, UUID seatId, UUID buyerId,
+			Duration length) {
+		switch (claimer.claim(tenantId, eventId, seatId, buyerId)) {
+			case SEAT_NOT_FREE, ALREADY_HOLDING -> {
+				return Optional.empty();
+			}
+			case CLAIMED -> {
+				// Carry on and save the hold.
+			}
+		}
+
+		try {
+			return Optional.of(save(tenantId, eventId, seatId, buyerId, length));
+		}
+		catch (EventNotOnSaleException | SeatTakenException e) {
+			claimer.forgetHolder(tenantId, eventId, buyerId);
+			return Optional.empty();
+		}
+		catch (RuntimeException e) {
+			claimer.release(tenantId, eventId, seatId, buyerId);
+			throw e;
+		}
+	}
+
 	/** Runs inside the transaction: the seat, the hold and the HOLD_CREATED event are saved, or none of them. */
-	private SeatHold save(UUID tenantId, UUID eventId, UUID seatId, UUID buyerId) {
+	private SeatHold save(UUID tenantId, UUID eventId, UUID seatId, UUID buyerId, Duration length) {
 		Event event = eventRepository.findByIdAndTenantId(eventId, tenantId).orElseThrow();
 		if (event.getStatus() != EventStatus.ON_SALE) {
 			throw new EventNotOnSaleException();
@@ -101,7 +134,7 @@ public class HoldService {
 			throw new SeatTakenException();
 		}
 		seat.hold();
-		SeatHold hold = holds.save(new SeatHold(tenantId, seatId, buyerId, Instant.now().plus(HOLD_TIME)));
+		SeatHold hold = holds.save(new SeatHold(tenantId, seatId, buyerId, Instant.now().plus(length)));
 
 		// Ids and a time only, no personal data. A relay sends it later.
 		Map<String, Object> details = new LinkedHashMap<>();

@@ -58,6 +58,10 @@ allocata:
   holds:
     # How long the expiry sweep waits between two runs.
     sweep-delay: 5s
+  waitlist:
+    # How long a seat is held for a buyer who was promoted from the waitlist. After that the seat
+    # goes to the next buyer in line.
+    claim-window: 48h
   outbox:
     # How long the relay waits between two runs, and how many events one batch takes.
     relay-delay: 5s

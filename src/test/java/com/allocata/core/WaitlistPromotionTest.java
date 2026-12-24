@@ -1,6 +1,8 @@
 package com.allocata.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -16,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
@@ -26,11 +29,15 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import com.allocata.core.event.Event;
+import com.allocata.core.hold.SeatHold;
+import com.allocata.core.hold.HoldService;
 import com.allocata.core.event.EventRepository;
 import com.allocata.core.outbox.OutboxEvent;
 import com.allocata.core.outbox.OutboxEventRepository;
@@ -88,6 +95,9 @@ class WaitlistPromotionTest {
 		}
 	}
 
+	/** The seat that was freed. The hold is mocked here, so it does not have to exist. */
+	private static final UUID SEAT = UUID.randomUUID();
+
 	@Autowired
 	private WaitlistPromotionService promotion;
 
@@ -106,6 +116,21 @@ class WaitlistPromotionTest {
 	@Autowired
 	private EventRepository events;
 
+	// The real hold needs Redis. These tests are about the promotion, so the hold always succeeds
+	// here. The real hold is tested in WaitlistClaimWindowTest.
+	@MockitoBean
+	private HoldService holds;
+
+	@BeforeEach
+	void holdsAlwaysSucceed() {
+		when(holds.holdForPromotion(any(), any(), any(), any(), any())).thenAnswer(call -> {
+			SeatHold hold = new SeatHold(call.getArgument(0), call.getArgument(2), call.getArgument(3),
+					Instant.now().plus(1, ChronoUnit.HOURS));
+			ReflectionTestUtils.setField(hold, "id", UUID.randomUUID());
+			return Optional.of(hold);
+		});
+	}
+
 	@AfterEach
 	void clean() {
 		outbox.deleteAll();
@@ -122,7 +147,7 @@ class WaitlistPromotionTest {
 		WaitlistEntry first = join(tenant, event);
 		WaitlistEntry second = join(tenant, event);
 
-		Optional<WaitlistEntry> promoted = promotion.promoteNext(tenant.getId(), event.getId());
+		Optional<WaitlistEntry> promoted = promotion.promoteNext(tenant.getId(), event.getId(), SEAT);
 
 		assertThat(promoted).isPresent();
 		assertThat(promoted.get().getId()).isEqualTo(first.getId());
@@ -140,7 +165,7 @@ class WaitlistPromotionTest {
 
 		List<UUID> promotedInOrder = new ArrayList<>();
 		for (int i = 0; i < 3; i++) {
-			promotedInOrder.add(promotion.promoteNext(tenant.getId(), event.getId()).orElseThrow().getId());
+			promotedInOrder.add(promotion.promoteNext(tenant.getId(), event.getId(), SEAT).orElseThrow().getId());
 		}
 
 		assertThat(promotedInOrder).containsExactly(first.getId(), second.getId(), third.getId());
@@ -151,12 +176,12 @@ class WaitlistPromotionTest {
 		Tenant tenant = newTenant();
 		Event event = newEvent(tenant);
 
-		assertThat(promotion.promoteNext(tenant.getId(), event.getId())).isEmpty();
+		assertThat(promotion.promoteNext(tenant.getId(), event.getId(), SEAT)).isEmpty();
 
 		// Once everybody is promoted, asking again finds nobody and writes nothing more.
 		join(tenant, event);
-		promotion.promoteNext(tenant.getId(), event.getId());
-		assertThat(promotion.promoteNext(tenant.getId(), event.getId())).isEmpty();
+		promotion.promoteNext(tenant.getId(), event.getId(), SEAT);
+		assertThat(promotion.promoteNext(tenant.getId(), event.getId(), SEAT)).isEmpty();
 		assertThat(outboxOf(tenant)).hasSize(1);
 	}
 
@@ -166,10 +191,10 @@ class WaitlistPromotionTest {
 		Event event = newEvent(tenant);
 		WaitlistEntry promotedFirst = join(tenant, event);
 		WaitlistEntry waiting = join(tenant, event);
-		promotion.promoteNext(tenant.getId(), event.getId());
+		promotion.promoteNext(tenant.getId(), event.getId(), SEAT);
 
 		// The first buyer is now PROMOTED, so the next promotion goes to the one behind.
-		Optional<WaitlistEntry> next = promotion.promoteNext(tenant.getId(), event.getId());
+		Optional<WaitlistEntry> next = promotion.promoteNext(tenant.getId(), event.getId(), SEAT);
 
 		assertThat(statusOf(promotedFirst)).isEqualTo(WaitlistStatus.PROMOTED);
 		assertThat(next.orElseThrow().getId()).isEqualTo(waiting.getId());
@@ -181,7 +206,7 @@ class WaitlistPromotionTest {
 		Event event = newEvent(tenant);
 		WaitlistEntry entry = join(tenant, event);
 
-		promotion.promoteNext(tenant.getId(), event.getId());
+		promotion.promoteNext(tenant.getId(), event.getId(), SEAT);
 
 		List<OutboxEvent> written = outboxOf(tenant);
 		assertThat(written).hasSize(1);
@@ -200,7 +225,7 @@ class WaitlistPromotionTest {
 		Event event = newEvent(tenant);
 		WaitlistEntry entry = join(tenant, event);
 
-		assertThat(promotion.promoteNext(newTenant().getId(), event.getId())).isEmpty();
+		assertThat(promotion.promoteNext(newTenant().getId(), event.getId(), SEAT)).isEmpty();
 
 		assertThat(statusOf(entry)).isEqualTo(WaitlistStatus.WAITING);
 	}
@@ -222,7 +247,7 @@ class WaitlistPromotionTest {
 		for (int i = 0; i < buyers; i++) {
 			results.add(pool.submit(() -> {
 				gate.await();
-				return promotion.promoteNext(tenant.getId(), event.getId());
+				return promotion.promoteNext(tenant.getId(), event.getId(), SEAT);
 			}));
 		}
 		gate.countDown();
