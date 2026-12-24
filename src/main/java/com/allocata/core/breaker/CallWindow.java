@@ -1,5 +1,7 @@
 package com.allocata.core.breaker;
 
+import java.util.Arrays;
+
 /**
  * Remembers whether each of the last few calls worked. Once it is full, a new outcome pushes the
  * oldest one out, so it always describes the most recent calls and old trouble is forgotten.
@@ -36,6 +38,14 @@ class CallWindow {
 			failures++;
 		}
 		next = (next + 1) % worked.length;
+	}
+
+	/** Forgets every call, as if the window was new. */
+	void clear() {
+		Arrays.fill(worked, false);
+		next = 0;
+		count = 0;
+		failures = 0;
 	}
 
 	/** How many calls are remembered, up to the size of the window. */

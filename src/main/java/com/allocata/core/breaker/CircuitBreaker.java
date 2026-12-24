@@ -1,55 +1,91 @@
 package com.allocata.core.breaker;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.function.Supplier;
 
 /**
  * Wraps calls to a service that can fail, such as an email provider, and remembers how the last
- * calls went. When more than half of the remembered calls failed, the breaker opens. While it is
- * open, a call fails at once with {@link CircuitOpenException} and the real call is not made.
- * Closing again after a cooldown comes in the next step.
+ * calls went.
+ *
+ * <ul>
+ * <li>CLOSED: calls go through. When more than half of the remembered calls failed, the breaker
+ * opens.</li>
+ * <li>OPEN: a call fails at once with {@link CircuitOpenException} and the real call is not made.
+ * This lasts for the cooldown.</li>
+ * <li>HALF_OPEN: after the cooldown, one call is let through as a test, called the canary. If it
+ * works, the breaker closes. If it fails, the breaker opens again and the cooldown starts over.
+ * Every other call is refused while the canary is running.</li>
+ * </ul>
  *
  * <p>A call that throws a {@link RuntimeException} counts as a failure and the exception goes on to
  * the caller unchanged. Anything else counts as a success. The breaker only judges a full window,
  * so a few early failures can never open it.
+ *
+ * <p>The cooldown is measured when a call arrives. Nothing runs in the background, so
+ * {@link #state()} says OPEN until the first call after the cooldown.
  */
 public class CircuitBreaker {
+
+	/** How long an open breaker refuses calls before it lets a canary through. */
+	public static final Duration DEFAULT_COOLDOWN = Duration.ofSeconds(30);
 
 	private final String name;
 	private final CallWindow window;
 	private final int windowSize;
-	/** Guarded by {@code synchronized (window)}, like the window itself. */
+	private final Duration cooldown;
+	private final Clock clock;
+	/** The three fields below are guarded by {@code synchronized (window)}, like the window itself. */
 	private BreakerState state = BreakerState.CLOSED;
+	private Instant openedAt;
 
 	/**
+	 * A breaker with the default cooldown and the real clock.
+	 *
 	 * @param name       tells breakers apart in logs, for example "notification"
 	 * @param windowSize how many of the latest calls are remembered
 	 */
 	public CircuitBreaker(String name, int windowSize) {
+		this(name, windowSize, DEFAULT_COOLDOWN, Clock.systemUTC());
+	}
+
+	/**
+	 * @param cooldown how long the breaker stays open before it lets a canary through
+	 * @param clock    tells the time; a test passes a clock it can move by hand
+	 */
+	public CircuitBreaker(String name, int windowSize, Duration cooldown, Clock clock) {
 		this.name = name;
 		this.window = new CallWindow(windowSize);
 		this.windowSize = windowSize;
+		this.cooldown = cooldown;
+		this.clock = clock;
 	}
 
 	/**
 	 * Runs the call and records how it went.
 	 *
-	 * @throws CircuitOpenException if the breaker is open; the call is not made and not counted
+	 * @throws CircuitOpenException if the breaker is open, or a canary is already running; the call
+	 *                              is not made and not counted
 	 */
 	public <T> T call(Supplier<T> call) {
-		synchronized (window) {
-			if (state == BreakerState.OPEN) {
-				throw new CircuitOpenException(name);
-			}
-		}
+		boolean canary = admit();
 		T result;
 		try {
 			result = call.get();
 		}
 		catch (RuntimeException e) {
-			record(false);
+			record(false, canary);
 			throw e;
 		}
-		record(true);
+		catch (Error e) {
+			// Not a normal failure, but a canary that never reports would leave the breaker stuck.
+			if (canary) {
+				record(false, true);
+			}
+			throw e;
+		}
+		record(true, canary);
 		return result;
 	}
 
@@ -77,8 +113,42 @@ public class CircuitBreaker {
 		}
 	}
 
-	private void record(boolean success) {
+	/**
+	 * Decides if a call may run. Returns true if this call is the canary, false for a normal call,
+	 * and throws if the call must be refused.
+	 */
+	private boolean admit() {
 		synchronized (window) {
+			switch (state) {
+				case CLOSED:
+					return false;
+				case OPEN:
+					if (clock.instant().isBefore(openedAt.plus(cooldown))) {
+						throw new CircuitOpenException(name);
+					}
+					// The cooldown is over. This call is the canary; the lock makes sure only one is.
+					state = BreakerState.HALF_OPEN;
+					return true;
+				default:
+					// HALF_OPEN: the canary is still running.
+					throw new CircuitOpenException(name);
+			}
+		}
+	}
+
+	private void record(boolean success, boolean canary) {
+		synchronized (window) {
+			if (canary) {
+				if (success) {
+					// The service is back. Start with a clean memory, so old failures do not count.
+					window.clear();
+					state = BreakerState.CLOSED;
+				}
+				else {
+					open();
+				}
+				return;
+			}
 			if (state != BreakerState.CLOSED) {
 				// The breaker opened while this call was running. Its outcome is old news now.
 				return;
@@ -87,8 +157,14 @@ public class CircuitBreaker {
 			boolean full = window.size() == windowSize;
 			// failures * 2 > size means "more than half". Exactly half does not open it.
 			if (full && window.failures() * 2 > windowSize) {
-				state = BreakerState.OPEN;
+				open();
 			}
 		}
+	}
+
+	/** Must be called while holding the lock. */
+	private void open() {
+		state = BreakerState.OPEN;
+		openedAt = clock.instant();
 	}
 }
