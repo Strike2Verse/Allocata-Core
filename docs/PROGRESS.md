@@ -28,7 +28,7 @@
 - Phase 26 complete
 - Phase 27 complete
 - Phase 28 complete
-- Next: Phase 29, to be planned
+- Next: Phase 29, step 1 (the fake notification provider)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -281,6 +281,14 @@ Today nothing protects us from a service that is down. If an email or SMS provid
 - [x] One canary at a time: when many calls arrive together while the breaker is HALF_OPEN, only one is the canary and the rest fail fast, and the state changes are thread safe. Test that 32 threads at the same moment call the provider once and that 31 fail fast (`CircuitBreakerRaceTest`)
 - [x] Settings and logging: `allocata.breaker.*` for the failure rate, the window size and the cooldown, and a factory that makes named breakers for later phases. Each state change is logged with the name and the counts, never any data. Test that the settings apply and that the state changes are logged (`CircuitBreakerSettingsTest`)
 - [x] Update this file and the README with what was built and any decisions (Phase 28 built: a hand written circuit breaker that opens when more than half of the last 20 calls failed, refuses calls for a cooldown and then tests with one canary call, with settings, a factory for named breakers and a log line at each change of state; 359 tests pass in total; decisions are listed under Decisions)
+
+## Phase 29: A notification worker
+Today a buyer who is promoted from the waitlist is never told. The seat is held for them, but nobody sends a message. Now a worker sends a message through a fake provider, which we write ourselves: no real email or SMS service, no account. The provider can be switched to "down", and the calls to it go through the circuit breaker of the last phase. Only the `WAITLIST_PROMOTED` event sends a message for now. A message that cannot be sent makes the handler throw, so the retries and the dead-letter queue we already have take over, and no second retry queue is built. The email address is looked up from the buyer in the database, and the address and the text are never written to the log.
+- [ ] The message and the fake provider: `Notification` (recipient, subject, text), `NotificationProvider`, `FakeNotificationProvider` and `NotificationException`. The fake keeps the last 100 messages it sent and can be switched to down. Test that a sent message is recorded, that a provider set to down throws, and that only the last 100 are kept (`FakeNotificationProviderTest`)
+- [ ] Send through the breaker: `NotificationSender` calls the provider inside `CircuitBreakerFactory.named("notification")`. Test that the provider is called while it works, and that after 20 failed sends the breaker opens and the provider is no longer called (`NotificationSenderTest`)
+- [ ] A handler for the promotion event: `NotificationHandler` in the `queue` package, added to `EventHandlingConfig`. It looks up the buyer's email from `buyer_id` and sends one message with the time the hold ends. Test that a promotion sends one message to the buyer, that other events are ignored, that an unknown buyer throws, and that a provider that is down or a breaker that is open also throws so the message is tried again (`NotificationHandlerTest`)
+- [ ] The whole trip: a buyer is promoted and the message goes through the outbox, RabbitMQ, the retries and the breaker on Postgres, Redis and RabbitMQ containers. Test that a promoted buyer gets exactly one message even when the provider fails the first attempts, and that a provider that stays down sends the event to the dead-letter queue (`NotificationRoundTripTest`)
+- [ ] Update this file and the README with what was built and any decisions
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
