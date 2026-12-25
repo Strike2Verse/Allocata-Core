@@ -31,7 +31,7 @@
 - Phase 29 complete
 - Phase 30 complete
 - Phase 31 complete
-- Next: Phase 32, to be planned
+- Next: Phase 32, step 1 (settle one day)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -309,6 +309,14 @@ Today the ledger can post a payment, but no buyer can pay. An order stays PENDIN
 - [x] A restart keeps the rule: `FreeSeatLoader` counts CONVERTED holds as holders, as well as ACTIVE ones, so a buyer who paid still cannot hold a second seat of the event after the app restarts. Test that the holders loaded into Redis include a buyer who paid (`FreeSeatLoaderTest`)
 - [x] Under load: no new code was planned, but the test found a deadlock between a payment and a release, which is fixed by locking the hold row first (see Decisions). Test that 100 buyers paying at the same moment give a balance equal to the sum of the prices and a ledger that adds up to zero, that 10 requests with one key make one charge, and that a payment and the expiry sweep racing for one hold have exactly one winner and the ledger agrees with the order (`ChargeRaceTest`)
 - [x] Update this file and the README with what was built and any decisions (Phase 31 built: a buyer pays an order with `POST /ledger/charges` and an admin reads the money with `GET /ledger/balance`; the payment is pretend and is recorded in the ledger; the idempotency key is kept in PostgreSQL so a repeat never charges twice; a restart keeps the one-seat rule for paid seats; many buyers paying at once, ten requests with one key and a payment racing the end of its hold all end in a consistent state, and the race test found and fixed a deadlock; 428 tests pass in total; decisions and known gaps are listed under Decisions)
+
+## Phase 32: The daily settlement job
+Today money comes in and the ledger records it, but nothing runs on its own. The master plan has a daily fines job for late library returns. A ticket is not lent out, so there are no late returns, and the part that stays is the useful one: a job that posts to the ledger once per day and is safe to run twice. Here it posts a platform fee. Each day, for each tenant, the job adds up the charges of every whole day that is over and not yet settled, and posts a fee of a few percent of the sum (a setting, 5 by default) as one ledger posting: a debit on `TICKET_REVENUE` and a credit on a new account `PLATFORM_FEE`, so the total stays 0. A new `settlements` table has one row per tenant and day, in the same database transaction as the posting, and a unique index on tenant and day means two runs can never settle a day twice. Days use UTC, and today is never settled. If the app was down for some days, the next run settles all of them. The fee is the sum times the percent, rounded down, and a fee of 0 makes a row and no posting, because the ledger refuses 0. There are no refunds yet, so a day's sum only goes up.
+- [ ] Settle one day: a migration adds the `settlements` table (unique tenant and day), `LedgerAccount` gets `PLATFORM_FEE`, and `SettlementService.settle` adds up one tenant's charges for one day, posts the fee and saves the row in one transaction. Test that the sum and the fee are right, that the fee is posted as two ledger rows that add up to 0, that the fee is rounded down, that a fee of 0 makes a row and no posting, and that another tenant's charges are not counted (`SettlementServiceTest`)
+- [ ] Find the days to settle: a query finds every tenant and past day that has charges and no settlement, and `settleDueDays` settles them. Test that days missed while the app was down are all settled, that today is never settled, and that a day without charges makes no row (`SettlementCatchUpTest`)
+- [ ] Safe to run twice: the unique index decides when two runs meet, and the loser is rolled back with its ledger rows. Test that a second run changes nothing, and that 10 threads settling the same day make one settlement and one posting, and a ledger that adds up to 0 (`SettlementRaceTest`)
+- [ ] The job: `SettlementJob` runs on a schedule, with settings `allocata.settlement.delay` (1 hour by default) and `allocata.settlement.fee-percent` (5 by default, checked at startup), and logs counts only. Test that the job is wired and runs, and that an admin sees `PLATFORM_FEE` in `GET /ledger/balance` after a run (`SettlementJobTest`)
+- [ ] Update this file and the README with what was built and any decisions
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
