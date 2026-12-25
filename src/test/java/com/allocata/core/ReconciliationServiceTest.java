@@ -136,11 +136,13 @@ class ReconciliationServiceTest {
 
 		List<Mismatch> found = reconciliation.check(shop.tenant.getId()).mismatches();
 
-		// The charges now add up to 8100, and the ledger holds 8000.
+		// The charges now add up to 8100, and the ledger holds 8000. The order still says 5000.
 		assertThat(found).containsExactlyInAnyOrder(
 				new Mismatch(ReconciliationCheck.CASH_BALANCE, null, 8100, 8000),
+				new Mismatch(ReconciliationCheck.TICKET_REVENUE_BALANCE, null, -8100, -8000),
 				new Mismatch(ReconciliationCheck.CHARGE_CASH_ROW, first.getId(), 5100, 5000),
-				new Mismatch(ReconciliationCheck.CHARGE_REVENUE_ROW, first.getId(), -5100, -5000));
+				new Mismatch(ReconciliationCheck.CHARGE_REVENUE_ROW, first.getId(), -5100, -5000),
+				new Mismatch(ReconciliationCheck.ORDER_CHARGE_AMOUNT, first.getOrderId(), 5000, 5100));
 	}
 
 	@Test
@@ -152,8 +154,11 @@ class ReconciliationServiceTest {
 
 		List<Mismatch> found = reconciliation.check(shop.tenant.getId()).mismatches();
 
-		// The ledger still holds the 5000 that no charge explains.
-		assertThat(found).containsExactly(new Mismatch(ReconciliationCheck.CASH_BALANCE, null, 3000, 8000));
+		// The ledger still holds the 5000 that no charge explains, and a PAID order has no charge.
+		assertThat(found).containsExactlyInAnyOrder(
+				new Mismatch(ReconciliationCheck.CASH_BALANCE, null, 3000, 8000),
+				new Mismatch(ReconciliationCheck.TICKET_REVENUE_BALANCE, null, -3000, -8000),
+				new Mismatch(ReconciliationCheck.ORDER_CHARGE_COUNT, first.getOrderId(), 1, 0));
 	}
 
 	@Test
@@ -290,8 +295,10 @@ class ReconciliationServiceTest {
 				seats.save(seat);
 				SeatHold hold = holds.save(new SeatHold(tenant.getId(), seat.getId(), buyer.getId(),
 						Instant.now().plus(5, ChronoUnit.MINUTES)));
-				Order order = orders.save(new Order(tenant.getId(), buyer.getId(), seat.getId(), hold.getId(),
-						amountCents));
+				Order order = new Order(tenant.getId(), buyer.getId(), seat.getId(), hold.getId(), amountCents);
+				// A payment makes the order PAID, and the reconciliation also checks that.
+				order.pay();
+				orders.save(order);
 				UUID transactionId = amountCents > 0
 						? ledger.post(tenant.getId(), LedgerAccount.CASH, LedgerAccount.TICKET_REVENUE, amountCents)
 						: null;
