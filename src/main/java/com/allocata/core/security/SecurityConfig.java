@@ -94,6 +94,8 @@ public class SecurityConfig {
 						.requestMatchers(HttpMethod.GET, "/events/*/waitlist/me").hasRole(UserRole.BUYER.name())
 						.requestMatchers(HttpMethod.POST, "/orders").hasRole(UserRole.BUYER.name())
 						.requestMatchers(HttpMethod.POST, "/holds/*/release").hasRole(UserRole.BUYER.name())
+						.requestMatchers(HttpMethod.POST, "/ledger/charges").hasRole(UserRole.BUYER.name())
+						.requestMatchers(HttpMethod.GET, "/ledger/balance").hasRole(UserRole.ADMIN.name())
 						.anyRequest().authenticated())
 				.oauth2ResourceServer(server -> server
 						.jwt(jwt -> jwt.jwtAuthenticationConverter(roleConverter()))
