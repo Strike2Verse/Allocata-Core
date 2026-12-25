@@ -62,6 +62,13 @@ allocata:
     # How long a seat is held for a buyer who was promoted from the waitlist. After that the seat
     # goes to the next buyer in line.
     claim-window: 48h
+  settlement:
+    # The job that settles each day that is over: it adds up the charges of the day and posts the
+    # platform fee to the ledger. It waits initial-delay after the app starts, then delay between runs.
+    initial-delay: 30s
+    delay: 1h
+    # The platform's share of a day's charges, in percent, from 0 to 100.
+    fee-percent: 5
   breaker:
     # A circuit breaker remembers the last window-size calls to a service. When more than
     # failure-rate-percent of them failed, it refuses calls for the cooldown, then lets one test
