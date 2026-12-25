@@ -17,7 +17,17 @@ public interface LedgerEntryRepository extends Repository<LedgerEntry, UUID> {
 
 	List<LedgerEntry> saveAll(Iterable<LedgerEntry> entries);
 
+	/** Saves the entries and sends them to the database at once, so a refusal shows up here. */
+	List<LedgerEntry> saveAllAndFlush(Iterable<LedgerEntry> entries);
+
+	/** Looks up by transaction only, so it can show another tenant's rows. Prefer the lookup with a tenant. */
 	List<LedgerEntry> findByTransactionId(UUID transactionId);
+
+	/** The rows of one transaction of one tenant. Another tenant's transaction gives an empty list. */
+	List<LedgerEntry> findByTenantIdAndTransactionId(UUID tenantId, UUID transactionId);
+
+	/** True if the transaction has already been reversed. */
+	boolean existsByTenantIdAndReversesTransactionId(UUID tenantId, UUID reversesTransactionId);
 
 	/**
 	 * The sum of the signed amounts of one account of one tenant, or 0 if it has no entries. It is
