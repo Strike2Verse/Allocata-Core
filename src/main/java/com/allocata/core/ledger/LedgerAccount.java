@@ -11,5 +11,8 @@ public enum LedgerAccount {
 	CASH,
 
 	/** What was earned by selling tickets. */
-	TICKET_REVENUE
+	TICKET_REVENUE,
+
+	/** What the platform keeps as its fee. It is a credit balance, so it is negative, like {@code TICKET_REVENUE}. */
+	PLATFORM_FEE
 }
