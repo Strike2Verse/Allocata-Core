@@ -40,6 +40,10 @@ public class LedgerEntry {
 	@Column(nullable = false)
 	private int amountCents;
 
+	/** Set only on the rows of a reversal: the transaction that this one undoes. Empty otherwise. */
+	@Column
+	private UUID reversesTransactionId;
+
 	@Column(nullable = false, updatable = false, columnDefinition = "timestamptz")
 	private Instant createdAt;
 
@@ -48,10 +52,17 @@ public class LedgerEntry {
 	}
 
 	public LedgerEntry(UUID tenantId, UUID transactionId, String account, int amountCents) {
+		this(tenantId, transactionId, account, amountCents, null);
+	}
+
+	/** A row of a reversal, which names the transaction it undoes. */
+	public LedgerEntry(UUID tenantId, UUID transactionId, String account, int amountCents,
+			UUID reversesTransactionId) {
 		this.tenantId = tenantId;
 		this.transactionId = transactionId;
 		this.account = account;
 		this.amountCents = amountCents;
+		this.reversesTransactionId = reversesTransactionId;
 		this.createdAt = Instant.now();
 	}
 
@@ -73,6 +84,10 @@ public class LedgerEntry {
 
 	public int getAmountCents() {
 		return amountCents;
+	}
+
+	public UUID getReversesTransactionId() {
+		return reversesTransactionId;
 	}
 
 	public Instant getCreatedAt() {
