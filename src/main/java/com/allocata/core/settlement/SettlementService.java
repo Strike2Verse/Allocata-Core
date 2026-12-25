@@ -7,8 +7,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.allocata.core.charge.ChargeRepository;
 import com.allocata.core.charge.ChargeTotals;
@@ -27,14 +30,58 @@ import com.allocata.core.ledger.LedgerService;
 @Service
 public class SettlementService {
 
+	private static final Logger log = LoggerFactory.getLogger(SettlementService.class);
+
 	private final ChargeRepository charges;
 	private final SettlementRepository settlements;
 	private final LedgerService ledger;
+	private final TransactionTemplate transaction;
 
-	public SettlementService(ChargeRepository charges, SettlementRepository settlements, LedgerService ledger) {
+	public SettlementService(ChargeRepository charges, SettlementRepository settlements, LedgerService ledger,
+			PlatformTransactionManager transactionManager) {
 		this.charges = charges;
 		this.settlements = settlements;
 		this.ledger = ledger;
+		// A template, not @Transactional, so settleDueDays can call settle below and still get one
+		// transaction for each day.
+		this.transaction = new TransactionTemplate(transactionManager);
+	}
+
+	/**
+	 * The result of settling every due day.
+	 *
+	 * @param settled how many days were settled
+	 * @param failed how many days could not be settled; they are still due, so the next run tries them again
+	 */
+	public record Run(int settled, int failed) {
+	}
+
+	/**
+	 * Settles every day that is over and not settled yet, for every tenant that had charges on it, oldest
+	 * day first. If the app was down for some days, the next run settles all of them. Today is never
+	 * settled, and a day without charges is skipped. Each day is its own transaction, and a day that fails
+	 * is logged and counted, and does not stop the others.
+	 *
+	 * @param feePercent the platform's share, from 0 to 100
+	 * @throws IllegalArgumentException if the percent is not from 0 to 100; nothing is settled
+	 */
+	public Run settleDueDays(int feePercent) {
+		checkPercent(feePercent);
+		Instant startOfToday = LocalDate.now(ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant();
+		int settled = 0;
+		int failed = 0;
+		for (DueDay due : settlements.findDueDays(startOfToday)) {
+			try {
+				if (settle(due.tenantId(), due.day(), feePercent).isPresent()) {
+					settled++;
+				}
+			}
+			catch (RuntimeException e) {
+				failed++;
+				log.warn("Could not settle day {} of tenant {}", due.day(), due.tenantId(), e);
+			}
+		}
+		return new Run(settled, failed);
 	}
 
 	/**
@@ -46,18 +93,26 @@ public class SettlementService {
 	 * @throws IllegalArgumentException if the day is not over yet (a charge could still come in), or the
 	 *         percent is not from 0 to 100; these are mistakes of the caller and nothing is written
 	 */
-	@Transactional
 	public Optional<Settlement> settle(UUID tenantId, LocalDate day, int feePercent) {
 		Objects.requireNonNull(tenantId, "tenantId");
 		Objects.requireNonNull(day, "day");
-		if (feePercent < 0 || feePercent > 100) {
-			throw new IllegalArgumentException("The fee percent must be from 0 to 100");
-		}
+		checkPercent(feePercent);
 		// Today is not over, so a charge made later today would be missed for good.
 		if (!day.isBefore(LocalDate.now(ZoneOffset.UTC))) {
 			throw new IllegalArgumentException("Only a day that is over can be settled");
 		}
 
+		return transaction.execute(status -> settleInTransaction(tenantId, day, feePercent));
+	}
+
+	private static void checkPercent(int feePercent) {
+		if (feePercent < 0 || feePercent > 100) {
+			throw new IllegalArgumentException("The fee percent must be from 0 to 100");
+		}
+	}
+
+	/** Runs inside the transaction: the posting and the settlement row are saved together, or not at all. */
+	private Optional<Settlement> settleInTransaction(UUID tenantId, LocalDate day, int feePercent) {
 		Instant from = day.atStartOfDay(ZoneOffset.UTC).toInstant();
 		Instant until = day.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
 		ChargeTotals totals = charges.totalsBetween(tenantId, from, until);
