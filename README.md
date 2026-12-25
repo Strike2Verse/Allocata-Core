@@ -170,7 +170,7 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 30 (the ledger core) is complete. Built and
+**Current phase:** Phase 31 (charges) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database
@@ -197,10 +197,11 @@ tested so far:
 - a waitlist: a buyer joins the line of a sold out event (`POST /events/{eventId}/waitlist`) and sees their place (`GET /events/{eventId}/waitlist/me`), first come, first served. When a hold ends, the buyer who waited longest is promoted (through the outbox, RabbitMQ and the consumer) and the freed seat is held for them for a claim window (48 hours by default). They see the status `PROMOTED` with the hold, and check out with it. A buyer who lets the window pass becomes `EXPIRED` and the seat goes to the next buyer
 - a circuit breaker, written by hand: when more than half of the last 20 calls to a service failed, it refuses calls at once for 30 seconds, then lets one test call (the canary) through, and closes if it works. The numbers are settings (`allocata.breaker.*`), breakers are made by name, and every change of state is logged without any data. The notification sender uses it
 - notifications: when a buyer is promoted from the waitlist, a message is sent through a fake provider (no real email or SMS service is called), behind the circuit breaker. A message that cannot be sent is tried again with the retries above and then goes to the dead-letter queue
-- a double-entry ledger: a payment is posted as a debit and a credit that add up to zero, a balance is worked out by adding up entries and never stored, and a mistake is fixed by a reversal that can be done once, never by an edit. The database blocks edits and unbalanced transactions, and a test with many threads checks that the ledger stays balanced. It has no endpoint yet
+- a double-entry ledger: a payment is posted as a debit and a credit that add up to zero, a balance is worked out by adding up entries and never stored, and a mistake is fixed by a reversal that can be done once, never by an edit. The database blocks edits and unbalanced transactions, and a test with many threads checks that the ledger stays balanced
+- charges: a buyer pays an order with `POST /ledger/charges` (pretend payment, no card or provider). The order becomes PAID, the seat SOLD, and the ledger records the price, all in one database transaction. The `Idempotency-Key` is required and kept in PostgreSQL, so a repeat gets the same charge back (200) and never charges twice. An admin reads the balance of each account and the total, which must be 0, with `GET /ledger/balance`. A paid buyer still cannot hold a second seat after a restart, and tests with 100 buyers paying at once, 10 requests with one key, and a payment racing the end of its hold check that the money and the seats stay consistent
 - GitHub Actions running the tests on pull requests, and on `main` when `pom.xml` changes
 
-The money endpoints (charges and balance), payments for orders, and a real email or SMS provider are not built yet.
+Refunds, a message to the buyer when an order is paid, and a real email or SMS provider are not built yet.
 
 The full checklist, the current step and the decisions made along the way
 live in [docs/PROGRESS.md](docs/PROGRESS.md).
