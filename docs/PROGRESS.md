@@ -30,7 +30,7 @@
 - Phase 28 complete
 - Phase 29 complete
 - Phase 30 complete
-- Next: Phase 31, to be planned
+- Next: Phase 31, step 1 (charge an order)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -299,6 +299,15 @@ Today the ledger table and its rules exist, but nothing writes to it. The databa
 - [x] Reversals: a new migration adds `reverses_transaction_id` and a unique index, and `LedgerService.reverse` posts a new transaction with every sign flipped. A transaction can be reversed once, and a reversal cannot be reversed. Test that a reversal flips every row and the balance goes back, that the original rows are untouched, that a second reversal and a reversal of a reversal are refused, even when two arrive at the same moment, and that a transaction of another tenant is not found (`LedgerReversalTest`)
 - [x] Always balanced: many postings, part refunds and reversals, some at the same moment. Test that after 50 threads post and reverse, every transaction adds up to 0 and so does every tenant (`LedgerBalancedTest`)
 - [x] Update this file and the README with what was built and any decisions (Phase 30 built: a payment is posted to the ledger as a debit and a credit, balances are worked out by adding up entries, a mistake is fixed by a reversal that can be done once, and the ledger stays balanced under many threads; a waitlist ordering bug found on the way is fixed; 401 tests pass in total; decisions are listed under Decisions)
+
+## Phase 31: Charges
+Today the ledger can post a payment, but no buyer can pay. An order stays PENDING and its hold runs out. Now a buyer pays their order with `POST /ledger/charges`, and an organizer reads the money with `GET /ledger/balance`. The payment is pretend: no card, no provider and no gateway, only the ledger records it. A charge pays the whole price of one order, in one database transaction: the order becomes PAID, the hold CONVERTED, the seat SOLD, the ledger gets `CASH` and `TICKET_REVENUE` entries of the price, and an `ORDER_PAID` event is written. The `Idempotency-Key` is kept in PostgreSQL in a new `charges` table, in the same transaction as the change, so a repeat can never charge twice. This is the fix noted in Phase 15.
+- [ ] Charge an order: a migration adds the `charges` table (unique order, and unique key per tenant and buyer), and `ChargeService.charge` does the whole change in one transaction while it holds a lock on the hold row, so the expiry sweep and a payment cannot both win. It writes the `ORDER_PAID` event. Test that paying makes the order PAID, the hold CONVERTED and the seat SOLD, with one ledger posting of the price and one event, and that someone else's order is not found, and that an expired hold, a closed event and an order that is not pending are refused with nothing changed (`ChargeServiceTest`)
+- [ ] Safe repeats: `ChargeService` looks the key up first, and recovers from the database's duplicate error when two requests with one key arrive together. Test that the same key and order returns the same charge, that the same key for another order is refused, and that a new key for an already paid order is refused (`ChargeRepeatTest`)
+- [ ] The endpoints: `POST /ledger/charges` for a `BUYER`, with the order id in the body and a required `Idempotency-Key`, answering 201 and 200 for a repeat, and `GET /ledger/balance` for an `ADMIN`, with the balance of each account worked out by SUM and a total that must be 0. Test that a buyer pays over HTTP, that the key is required, that a buyer cannot read the balance, and that an admin sees the money (`ChargeEndpointTest`)
+- [ ] A restart keeps the rule: `FreeSeatLoader` counts CONVERTED holds as holders, as well as ACTIVE ones, so a buyer who paid still cannot hold a second seat of the event after the app restarts. Test that the holders loaded into Redis include a buyer who paid (`FreeSeatLoaderTest`)
+- [ ] Under load: no new code. Test that 100 buyers paying at the same moment give a balance equal to the sum of the prices and a ledger that adds up to zero, that 10 requests with one key make one charge, and that a payment and the expiry sweep racing for one hold have exactly one winner and the ledger agrees with the order (`ChargeRaceTest`)
+- [ ] Update this file and the README with what was built and any decisions
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
