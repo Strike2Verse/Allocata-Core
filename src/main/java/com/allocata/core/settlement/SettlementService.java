@@ -9,6 +9,7 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -59,7 +60,8 @@ public class SettlementService {
 	/**
 	 * Settles every day that is over and not settled yet, for every tenant that had charges on it, oldest
 	 * day first. If the app was down for some days, the next run settles all of them. Today is never
-	 * settled, and a day without charges is skipped. Each day is its own transaction, and a day that fails
+	 * settled, and a day without charges is skipped. It is safe to run again, or to run in two places at once:
+	 * a day that is settled is not due, and a day that two runs reach together is settled by one of them. Each day is its own transaction, and a day that fails
 	 * is logged and counted, and does not stop the others.
 	 *
 	 * @param feePercent the platform's share, from 0 to 100
@@ -89,7 +91,8 @@ public class SettlementService {
 	 * A fee of 0 makes a settlement row and no posting, because the ledger refuses an amount of 0.
 	 *
 	 * @param feePercent the platform's share, from 0 to 100
-	 * @return the settlement, or empty if the tenant had no charges that day (nothing is saved)
+	 * @return the settlement, or empty if this call settled nothing: the tenant had no charges that day, or the
+	 *         day was already settled, by an earlier run or by another run at the same moment (nothing is saved)
 	 * @throws IllegalArgumentException if the day is not over yet (a charge could still come in), or the
 	 *         percent is not from 0 to 100; these are mistakes of the caller and nothing is written
 	 */
@@ -102,7 +105,18 @@ public class SettlementService {
 			throw new IllegalArgumentException("Only a day that is over can be settled");
 		}
 
-		return transaction.execute(status -> settleInTransaction(tenantId, day, feePercent));
+		try {
+			return transaction.execute(status -> settleInTransaction(tenantId, day, feePercent));
+		}
+		catch (DataIntegrityViolationException e) {
+			// Another run settled the same day at the same moment. The unique key let it save first, and this
+			// transaction was rolled back with its posting, so the fee is posted once. If the day is not
+			// settled, the error was something else.
+			if (settlements.findByTenantIdAndDay(tenantId, day).isPresent()) {
+				return Optional.empty();
+			}
+			throw e;
+		}
 	}
 
 	private static void checkPercent(int feePercent) {
@@ -113,6 +127,11 @@ public class SettlementService {
 
 	/** Runs inside the transaction: the posting and the settlement row are saved together, or not at all. */
 	private Optional<Settlement> settleInTransaction(UUID tenantId, LocalDate day, int feePercent) {
+		// The usual repeat: the day is already settled, so nothing is added up or posted.
+		if (settlements.findByTenantIdAndDay(tenantId, day).isPresent()) {
+			return Optional.empty();
+		}
+
 		Instant from = day.atStartOfDay(ZoneOffset.UTC).toInstant();
 		Instant until = day.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
 		ChargeTotals totals = charges.totalsBetween(tenantId, from, until);
