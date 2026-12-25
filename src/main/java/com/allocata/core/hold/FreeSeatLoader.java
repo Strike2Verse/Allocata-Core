@@ -19,7 +19,7 @@ import com.allocata.core.seat.SeatRepository;
 import com.allocata.core.seat.SeatStatus;
 
 /**
- * Copies the free seats and the holders of every event on sale from the database into Redis
+ * Copies the free seats and the holders (buyers with an active or paid hold) of every event on sale from the database into Redis
  * when the app starts. The database is the record; the sets are rebuilt from it each time.
  *
  * <p>It runs before the web server starts, so no request can hold a seat while the sets are
@@ -32,6 +32,13 @@ import com.allocata.core.seat.SeatStatus;
 public class FreeSeatLoader implements SmartLifecycle {
 
 	private static final Logger log = LoggerFactory.getLogger(FreeSeatLoader.class);
+
+	/**
+	 * A buyer holds one seat per event, also after paying for it. Paying never touches Redis, so a
+	 * buyer who paid stays in the set while the app runs, and a restart must keep them there. Only
+	 * a hold that ended (expired or released) lets the buyer go.
+	 */
+	private static final List<HoldStatus> HOLDER_STATUSES = List.of(HoldStatus.ACTIVE, HoldStatus.CONVERTED);
 
 	private final EventRepository events;
 	private final SeatRepository seats;
@@ -81,7 +88,7 @@ public class FreeSeatLoader implements SmartLifecycle {
 					.map(Object::toString)
 					.toList();
 			List<String> holderIds = holds
-					.findUserIdsByEvent(event.getTenantId(), event.getId(), HoldStatus.ACTIVE)
+					.findUserIdsByEventAndStatusIn(event.getTenantId(), event.getId(), HOLDER_STATUSES)
 					.stream()
 					.map(Object::toString)
 					.toList();

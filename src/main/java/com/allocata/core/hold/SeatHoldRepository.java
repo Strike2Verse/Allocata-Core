@@ -1,6 +1,7 @@
 package com.allocata.core.hold;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -22,6 +23,15 @@ public interface SeatHoldRepository extends JpaRepository<SeatHold, UUID> {
 			""")
 	List<UUID> findUserIdsByEvent(@Param("tenantId") UUID tenantId, @Param("eventId") UUID eventId,
 			@Param("status") HoldStatus status);
+
+	/** Like {@link #findUserIdsByEvent}, for holds in any of the given statuses. */
+	@Query("""
+			select hold.userId from SeatHold hold, Seat seat
+			where seat.id = hold.seatId and seat.tenantId = :tenantId and seat.eventId = :eventId
+			and hold.tenantId = :tenantId and hold.status in :statuses
+			""")
+	List<UUID> findUserIdsByEventAndStatusIn(@Param("tenantId") UUID tenantId, @Param("eventId") UUID eventId,
+			@Param("statuses") Collection<HoldStatus> statuses);
 
 	/** For the expiry sweep: ACTIVE holds whose time has run out. */
 	List<SeatHold> findByStatusAndExpiresAtBefore(HoldStatus status, Instant time);
