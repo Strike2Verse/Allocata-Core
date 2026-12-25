@@ -52,7 +52,8 @@ public class HoldReleaseService {
 
 	/** Runs inside the transaction: the hold, its order and its seat change together, or not at all. */
 	private Optional<EndedHold> endIfActive(UUID holdId) {
-		SeatHold hold = holds.findById(holdId).orElseThrow();
+		// The row is locked first, so a payment that is saving the same hold finishes before this reads it.
+		SeatHold hold = holds.findByIdForUpdate(holdId).orElseThrow();
 		switch (hold.getStatus()) {
 			case RELEASED -> {
 				return Optional.empty();
