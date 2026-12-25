@@ -31,7 +31,8 @@
 - Phase 29 complete
 - Phase 30 complete
 - Phase 31 complete
-- Next: Phase 32, step 1 (settle one day)
+- Phase 32 complete
+- Next: Phase 33, to be planned
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -312,11 +313,11 @@ Today the ledger can post a payment, but no buyer can pay. An order stays PENDIN
 
 ## Phase 32: The daily settlement job
 Today money comes in and the ledger records it, but nothing runs on its own. The master plan has a daily fines job for late library returns. A ticket is not lent out, so there are no late returns, and the part that stays is the useful one: a job that posts to the ledger once per day and is safe to run twice. Here it posts a platform fee. Each day, for each tenant, the job adds up the charges of every whole day that is over and not yet settled, and posts a fee of a few percent of the sum (a setting, 5 by default) as one ledger posting: a debit on `TICKET_REVENUE` and a credit on a new account `PLATFORM_FEE`, so the total stays 0. A new `settlements` table has one row per tenant and day, in the same database transaction as the posting, and a unique index on tenant and day means two runs can never settle a day twice. Days use UTC, and today is never settled. If the app was down for some days, the next run settles all of them. The fee is the sum times the percent, rounded down, and a fee of 0 makes a row and no posting, because the ledger refuses 0. There are no refunds yet, so a day's sum only goes up.
-- [ ] Settle one day: a migration adds the `settlements` table (unique tenant and day), `LedgerAccount` gets `PLATFORM_FEE`, and `SettlementService.settle` adds up one tenant's charges for one day, posts the fee and saves the row in one transaction. Test that the sum and the fee are right, that the fee is posted as two ledger rows that add up to 0, that the fee is rounded down, that a fee of 0 makes a row and no posting, and that another tenant's charges are not counted (`SettlementServiceTest`)
-- [ ] Find the days to settle: a query finds every tenant and past day that has charges and no settlement, and `settleDueDays` settles them. Test that days missed while the app was down are all settled, that today is never settled, and that a day without charges makes no row (`SettlementCatchUpTest`)
-- [ ] Safe to run twice: the unique index decides when two runs meet, and the loser is rolled back with its ledger rows. Test that a second run changes nothing, and that 10 threads settling the same day make one settlement and one posting, and a ledger that adds up to 0 (`SettlementRaceTest`)
-- [ ] The job: `SettlementJob` runs on a schedule, with settings `allocata.settlement.delay` (1 hour by default) and `allocata.settlement.fee-percent` (5 by default, checked at startup), and logs counts only. Test that the job is wired and runs, and that an admin sees `PLATFORM_FEE` in `GET /ledger/balance` after a run (`SettlementJobTest`)
-- [ ] Update this file and the README with what was built and any decisions
+- [x] Settle one day: a migration adds the `settlements` table (unique tenant and day), `LedgerAccount` gets `PLATFORM_FEE`, and `SettlementService.settle` adds up one tenant's charges for one day, posts the fee and saves the row in one transaction. Test that the sum and the fee are right, that the fee is posted as two ledger rows that add up to 0, that the fee is rounded down, that a fee of 0 makes a row and no posting, and that another tenant's charges are not counted (`SettlementServiceTest`)
+- [x] Find the days to settle: a query finds every tenant and past day that has charges and no settlement, and `settleDueDays` settles them. Test that days missed while the app was down are all settled, that today is never settled, and that a day without charges makes no row (`SettlementCatchUpTest`)
+- [x] Safe to run twice: the unique index decides when two runs meet, and the loser is rolled back with its ledger rows. Test that a second run changes nothing, and that 10 threads settling the same day make one settlement and one posting, and a ledger that adds up to 0 (`SettlementRaceTest`)
+- [x] The job: `SettlementJob` runs on a schedule, with settings `allocata.settlement.delay` (1 hour by default) and `allocata.settlement.fee-percent` (5 by default, checked at startup), and logs counts only. Test that the job is wired and runs, that it logs counts and no data, and that an admin sees `PLATFORM_FEE` in `GET /ledger/balance` after a run (`SettlementJobTest`), and that the settings are read and bad ones are refused (`SettlementSettingsTest`)
+- [x] Update this file and the README with what was built and any decisions (Phase 32 built: a job settles every day that is over, for every tenant, and posts a platform fee to the ledger once per tenant and day, also for days missed while the app was down, and it is safe to run twice and in two places at once; a full run found and a follow-up fix closed a race in which the expiry sweep could overwrite a paid hold; 452 tests pass in total; decisions and known gaps are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -778,8 +779,8 @@ Today money comes in and the ledger records it, but nothing runs on its own. The
   `ChargeRaceTest` showed it is not enough. A payment and a release started together deadlocked in PostgreSQL in 14 of 30
   rounds, because they locked the order and hold rows in opposite orders, and PostgreSQL cancelled one with a 500. The fix is
   that `ChargeService` locks the hold row first (`SeatHoldRepository.findByIdForUpdate`) and reads its status after the lock.
-  Release and expiry change the hold first too, so the other side waits instead of deadlocking. The seat version stays as the
-  last guard. The expiry sweep cannot race a payment at one instant, because both check the clock, so the test races the sweep
+  Release and expiry change the hold first too, so the other side waits instead of deadlocking (later they were made to lock it
+  as well, see the Phase 32 decisions). The seat version stays as the last guard. The expiry sweep cannot race a payment at one instant, because both check the clock, so the test races the sweep
   within a hold that lives 20 to 80 ms, and races the release at once.
 - `GET /ledger/balance` is for an `ADMIN` and shows the balance of each account of the admin's own tenant, each one a SUM of
   the rows, and the total, which must be 0. It has no paging and no date range, because there are only two accounts. The paths
@@ -787,9 +788,7 @@ Today money comes in and the ledger records it, but nothing runs on its own. The
 - A payment never touches Redis, so a buyer who paid stays in the holders set while the app runs. `FreeSeatLoader` now builds
   the set from ACTIVE and CONVERTED holds, so a restart keeps the one-seat-per-buyer rule for a paid seat. Only an ended hold
   (expired or released) lets the buyer go.
-- Known gaps of Phase 31: a release that loses to a payment can still throw a raw `OptimisticLockingFailureException`, which
-  the API answers with a 500 (the expiry sweep catches it and logs it); `HoldReleaseService` would need the same hold lock and
-  a status check to refuse cleanly. There is no refund endpoint and orders still have no REFUNDED status, though the ledger can
+- Known gaps of Phase 31: there is no refund endpoint and orders still have no REFUNDED status, though the ledger can
   reverse a payment. A buyer pays inside the hold window, with no separate payment window. The hold and checkout endpoints
   still use the Redis idempotency service. The `OrderResponse` comment still says paying does not exist.
 - `ChargeServiceTest`, `ChargeRepeatTest`, `ChargeEndpointTest` and `ChargeRaceTest` run on throwaway containers (the first two
@@ -797,3 +796,47 @@ Today money comes in and the ledger records it, but nothing runs on its own. The
   because the ledger cannot delete rows. `ChargeRaceTest` runs 100 buyers paying at once, 10 requests with one key, and 30
   rounds of a payment against a release or the sweep. It depends on timing, so a failure in CI is worth a look. A demo was left
   out again. The whole test suite has 428 tests and takes about 12 minutes.
+- Phase 32 replaces the daily fines job of the master plan. A ticket is not lent out, so there are no late returns, and the part
+  that stays is a daily job that posts to the ledger once per day and is safe to run twice. Here it posts a platform fee: for each
+  tenant and each day that is over, it adds up the charges and posts a share of the sum, a debit on `TICKET_REVENUE` and a credit
+  on the new account `PLATFORM_FEE`, so the ledger still adds up to 0 and `GET /ledger/balance` shows the new account without any
+  change. The share is the setting `allocata.settlement.fee-percent`, 5 by default, a made-up number. The fee is the sum times the
+  percent, rounded down. A day is 00:00 to 00:00 UTC. A fee of 0 makes a settlement row and no posting, because the ledger
+  refuses an amount of 0.
+- The `settlements` table (migration `V24`) has one row per tenant and day, with a unique key on both, and it keeps the number
+  of charges, the sum, the percent that was used and the fee, so a row still explains itself after the setting changes. The row
+  and the posting are saved in one database transaction, so the fee is posted if and only if the day is marked settled. The
+  same migration adds an index on charges by tenant and time for the sum of a day.
+- Only a day that is over is settled, because a charge made later today would be missed for good: `settle` refuses today and
+  the future, and the query for due days only looks at charges before 00:00 UTC today. `settleDueDays` finds every tenant and
+  day that has a charge and no settlement, oldest first, so after downtime the next run settles every missed day. Each day is
+  its own transaction, a day that fails is logged (day and tenant id) and counted, and the others go on; a failed day stays due
+  and is tried again at the next run. `settle` uses a `TransactionTemplate` and not `@Transactional`, because a method that
+  calls another method of its own class skips `@Transactional`, and then the posting and the row would not be saved together.
+- A repeat is safe in two ways. `settle` first looks whether the day has a row and returns empty if it has, so a second run adds
+  up and posts nothing. If two runs reach the same day together, the unique key lets one save and the other waits and fails, is
+  rolled back with its posting, catches the duplicate error, sees the day is settled and returns empty. Empty means this call
+  settled nothing, which covers a day without charges and a day that was already settled. The fee is posted once in both cases.
+- `SettlementJob` runs `settleDueDays` with the settings `allocata.settlement.initial-delay` (30 s, short so that a restart
+  settles missed days soon), `delay` (1 hour, counted from the end of a run, so runs never overlap) and `fee-percent`.
+  `SettlementProperties` checks them when the app starts. The job logs how many days were settled and how many failed, and nothing
+  else, and a whole run that fails is logged and tried again later. It can run in several instances because of the rules above.
+  There is no on and off switch.
+- While Phase 32, step 1 was tested, a full run failed in `ChargeRaceTest` of Phase 31: an order was PAID and its seat SOLD, but its
+  hold was EXPIRED. The expiry sweep had read the hold as ACTIVE, a payment committed, and the sweep then wrote EXPIRED over the
+  paid status; the seat version did not stop it, because the sweep only frees a seat that is HELD and this one was SOLD. The fix,
+  made in its own pull request, is that `HoldExpiryService.expire` and `HoldReleaseService` lock the hold row first too, with
+  `findByIdForUpdate`, so payment, expiry and release all take turns. After a payment, expiry does nothing and a release is
+  refused with `INVALID_STATE_TRANSITION`, so the raw 500 noted as a gap in Phase 31 is gone. `HoldEndLockTest` plays the payment
+  by hand, holding the lock, and checks both cases. It was not run against the old code to prove that it fails there.
+- Known gaps of Phase 32: there are no refunds, so the sum of a day only goes up; when refunds come, a settled day will need an
+  adjustment. A day whose fee does not fit in an int (about 21 million dollars at 100 percent) cannot be settled; it is counted
+  as failed, stays due and is logged at every run. Every run reads the charges before today to find the due days, which is fine
+  for now and can be limited to recent days later. The fee percent is the same for every tenant, in one currency. Nothing lets a
+  person read the settlements or start a run; only the balance shows the fee. The tests with threads and the job test depend on
+  timing, so a failure in CI is worth a look. A demo was left out again.
+- `SettlementServiceTest`, `SettlementCatchUpTest` and `SettlementRaceTest` run on a throwaway Postgres, without a transaction of
+  their own, because the database checks each posting at COMMIT; each test has its own tenants, because the ledger cannot delete
+  rows, and the catch-up and race tests empty the charges table before each test so a run sees only that test's charges.
+  `SettlementJobTest` starts the whole app with the job set to run every second and a fee of 10 percent. The whole test suite
+  has 452 tests and takes about 12 minutes.
