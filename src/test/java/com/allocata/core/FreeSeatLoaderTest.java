@@ -1,6 +1,7 @@
 package com.allocata.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -22,17 +23,21 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import com.allocata.core.api.ApiException;
+import com.allocata.core.api.ErrorCode;
 import com.allocata.core.event.Event;
 import com.allocata.core.event.EventRepository;
 import com.allocata.core.hold.FreeSeatKeys;
 import com.allocata.core.hold.FreeSeatLoader;
 import com.allocata.core.hold.HoldKeys;
+import com.allocata.core.hold.HoldService;
 import com.allocata.core.hold.HoldStatus;
 import com.allocata.core.hold.SeatHold;
 import com.allocata.core.hold.SeatHoldRepository;
 import com.allocata.core.seat.Seat;
 import com.allocata.core.seat.SeatRepository;
 import com.allocata.core.seat.SeatStatus;
+import com.allocata.core.security.CurrentUser;
 import com.allocata.core.tenant.Tenant;
 import com.allocata.core.tenant.TenantRepository;
 import com.allocata.core.user.User;
@@ -69,6 +74,9 @@ class FreeSeatLoaderTest {
 
 	@Autowired
 	private FreeSeatLoader loader;
+
+	@Autowired
+	private HoldService holdService;
 
 	@Autowired
 	private StringRedisTemplate redis;
@@ -182,7 +190,44 @@ class FreeSeatLoaderTest {
 		assertThat(redis.opsForSet().members(holdersKey)).containsExactly(holder.getId().toString());
 	}
 
+	@Test
+	void aBuyerWhoPaidStillCountsAsAHolderAfterARestart() {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		User paid = newBuyer(tenant);
+		User expired = newBuyer(tenant);
+		holds.save(newHold(tenant, newSeat(event, "A1", SeatStatus.SOLD), paid, HoldStatus.CONVERTED));
+		holds.save(newHold(tenant, newSeat(event, "A2", SeatStatus.AVAILABLE), expired, HoldStatus.EXPIRED));
+		String holdersKey = HoldKeys.forEvent(tenant.getId(), event.getId());
+
+		load();
+
+		assertThat(redis.opsForSet().members(holdersKey)).containsExactly(paid.getId().toString());
+	}
+
+	@Test
+	void aBuyerWhoPaidCannotHoldASecondSeatAfterARestart() {
+		Tenant tenant = newTenant();
+		Event event = newEvent(tenant, true);
+		User paid = newBuyer(tenant);
+		holds.save(newHold(tenant, newSeat(event, "A1", SeatStatus.SOLD), paid, HoldStatus.CONVERTED));
+		Seat free = newSeat(event, "A2", SeatStatus.AVAILABLE);
+		load();
+
+		assertThatThrownBy(() -> holdService.hold(new CurrentUser(paid.getId(), tenant.getId(), UserRole.BUYER),
+				event.getId(), free.getId()))
+				.isInstanceOfSatisfying(ApiException.class,
+						e -> assertThat(e.code()).isEqualTo(ErrorCode.HOLD_ALREADY_EXISTS));
+	}
+
 	// Helpers
+
+	private SeatHold newHold(Tenant tenant, Seat seat, User buyer, HoldStatus status) {
+		SeatHold hold = new SeatHold(tenant.getId(), seat.getId(), buyer.getId(),
+				Instant.now().plus(10, ChronoUnit.MINUTES));
+		ReflectionTestUtils.setField(hold, "status", status);
+		return hold;
+	}
 
 	private User newBuyer(Tenant tenant) {
 		return users.save(new User(tenant.getId(), UUID.randomUUID() + "@example.com", UserRole.BUYER, null));
