@@ -40,8 +40,9 @@ import com.allocata.core.security.CurrentUser;
  * longer expire.
  *
  * <p>If a payment and the end of the same hold (the expiry sweep or a release) happen at the same
- * moment, the seat version lets only one of them save, the same rule that already protects the
- * expiry. The one that loses is refused.
+ * moment, the payment first locks the hold row, so the two cannot block each other in a deadlock.
+ * If the other one saves first, the seat version makes sure only one of them wins, as it already
+ * does for the expiry. The one that loses is refused.
  */
 @Service
 public class ChargeService {
@@ -134,8 +135,15 @@ public class ChargeService {
 			throw new ApiException(ErrorCode.INVALID_STATE_TRANSITION, reason);
 		}
 
+		// The hold row is locked first, before anything is changed. A release or an expiry changes the hold
+		// first too, so whoever gets the lock first goes on, and the other waits. Without this order the two
+		// could each hold a row the other needs, and PostgreSQL would cancel one of them with a deadlock.
+		SeatHold hold = holds.findByIdForUpdate(order.getHoldId()).orElseThrow();
+		if (hold.getStatus() == HoldStatus.CONVERTED) {
+			// Another payment of this order finished while this one waited for the lock.
+			throw new ApiException(ErrorCode.INVALID_STATE_TRANSITION, "This order is already paid");
+		}
 		// The sweep runs only every few seconds, so the time is checked here as well.
-		SeatHold hold = holds.findById(order.getHoldId()).orElseThrow();
 		if (hold.getStatus() != HoldStatus.ACTIVE || !hold.getExpiresAt().isAfter(Instant.now())) {
 			throw new ApiException(ErrorCode.HOLD_EXPIRED);
 		}

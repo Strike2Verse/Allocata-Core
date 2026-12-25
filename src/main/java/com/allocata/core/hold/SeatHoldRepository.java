@@ -7,8 +7,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+
+import jakarta.persistence.LockModeType;
 
 public interface SeatHoldRepository extends JpaRepository<SeatHold, UUID> {
 
@@ -48,4 +51,12 @@ public interface SeatHoldRepository extends JpaRepository<SeatHold, UUID> {
 			""")
 	List<SeatHold> findActiveByBuyerAndEvent(@Param("tenantId") UUID tenantId, @Param("eventId") UUID eventId,
 			@Param("userId") UUID userId);
+
+	/**
+	 * Reads a hold and locks its row until the transaction ends, so another transaction that wants
+	 * to change the same hold waits. It also reads the newest status, after any wait.
+	 */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select hold from SeatHold hold where hold.id = :id")
+	Optional<SeatHold> findByIdForUpdate(@Param("id") UUID id);
 }
