@@ -30,7 +30,8 @@
 - Phase 28 complete
 - Phase 29 complete
 - Phase 30 complete
-- Next: Phase 31, step 1 (charge an order)
+- Phase 31 complete
+- Next: Phase 32, to be planned
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -301,13 +302,13 @@ Today the ledger table and its rules exist, but nothing writes to it. The databa
 - [x] Update this file and the README with what was built and any decisions (Phase 30 built: a payment is posted to the ledger as a debit and a credit, balances are worked out by adding up entries, a mistake is fixed by a reversal that can be done once, and the ledger stays balanced under many threads; a waitlist ordering bug found on the way is fixed; 401 tests pass in total; decisions are listed under Decisions)
 
 ## Phase 31: Charges
-Today the ledger can post a payment, but no buyer can pay. An order stays PENDING and its hold runs out. Now a buyer pays their order with `POST /ledger/charges`, and an organizer reads the money with `GET /ledger/balance`. The payment is pretend: no card, no provider and no gateway, only the ledger records it. A charge pays the whole price of one order, in one database transaction: the order becomes PAID, the hold CONVERTED, the seat SOLD, the ledger gets `CASH` and `TICKET_REVENUE` entries of the price, and an `ORDER_PAID` event is written. The `Idempotency-Key` is kept in PostgreSQL in a new `charges` table, in the same transaction as the change, so a repeat can never charge twice. This is the fix noted in Phase 15.
-- [ ] Charge an order: a migration adds the `charges` table (unique order, and unique key per tenant and buyer), and `ChargeService.charge` does the whole change in one transaction while it holds a lock on the hold row, so the expiry sweep and a payment cannot both win. It writes the `ORDER_PAID` event. Test that paying makes the order PAID, the hold CONVERTED and the seat SOLD, with one ledger posting of the price and one event, and that someone else's order is not found, and that an expired hold, a closed event and an order that is not pending are refused with nothing changed (`ChargeServiceTest`)
-- [ ] Safe repeats: `ChargeService` looks the key up first, and recovers from the database's duplicate error when two requests with one key arrive together. Test that the same key and order returns the same charge, that the same key for another order is refused, and that a new key for an already paid order is refused (`ChargeRepeatTest`)
-- [ ] The endpoints: `POST /ledger/charges` for a `BUYER`, with the order id in the body and a required `Idempotency-Key`, answering 201 and 200 for a repeat, and `GET /ledger/balance` for an `ADMIN`, with the balance of each account worked out by SUM and a total that must be 0. Test that a buyer pays over HTTP, that the key is required, that a buyer cannot read the balance, and that an admin sees the money (`ChargeEndpointTest`)
-- [ ] A restart keeps the rule: `FreeSeatLoader` counts CONVERTED holds as holders, as well as ACTIVE ones, so a buyer who paid still cannot hold a second seat of the event after the app restarts. Test that the holders loaded into Redis include a buyer who paid (`FreeSeatLoaderTest`)
-- [ ] Under load: no new code. Test that 100 buyers paying at the same moment give a balance equal to the sum of the prices and a ledger that adds up to zero, that 10 requests with one key make one charge, and that a payment and the expiry sweep racing for one hold have exactly one winner and the ledger agrees with the order (`ChargeRaceTest`)
-- [ ] Update this file and the README with what was built and any decisions
+Today the ledger can post a payment, but no buyer can pay. An order stays PENDING and its hold runs out. Now a buyer pays their order with `POST /ledger/charges`, and an admin reads the money with `GET /ledger/balance`. The payment is pretend: no card, no provider and no gateway, only the ledger records it. A charge pays the whole price of one order, in one database transaction: the order becomes PAID, the hold CONVERTED, the seat SOLD, the ledger gets `CASH` and `TICKET_REVENUE` entries of the price, and an `ORDER_PAID` event is written. The `Idempotency-Key` is kept in PostgreSQL in a new `charges` table, in the same transaction as the change, so a repeat can never charge twice. This is the fix noted in Phase 15.
+- [x] Charge an order: a migration adds the `charges` table (unique order, and unique key per tenant and buyer), and `ChargeService.charge` does the whole change in one transaction while it holds a lock on the hold row, so the expiry sweep and a payment cannot both win. It writes the `ORDER_PAID` event. Test that paying makes the order PAID, the hold CONVERTED and the seat SOLD, with one ledger posting of the price and one event, and that someone else's order is not found, and that an expired hold, a closed event and an order that is not pending are refused with nothing changed (`ChargeServiceTest`)
+- [x] Safe repeats: `ChargeService` looks the key up first, and recovers from the database's duplicate error when two requests with one key arrive together. Test that the same key and order returns the same charge, that the same key for another order is refused, and that a new key for an already paid order is refused (`ChargeRepeatTest`)
+- [x] The endpoints: `POST /ledger/charges` for a `BUYER`, with the order id in the body and a required `Idempotency-Key`, answering 201 and 200 for a repeat, and `GET /ledger/balance` for an `ADMIN`, with the balance of each account worked out by SUM and a total that must be 0. Test that a buyer pays over HTTP, that the key is required, that a buyer cannot read the balance, and that an admin sees the money (`ChargeEndpointTest`)
+- [x] A restart keeps the rule: `FreeSeatLoader` counts CONVERTED holds as holders, as well as ACTIVE ones, so a buyer who paid still cannot hold a second seat of the event after the app restarts. Test that the holders loaded into Redis include a buyer who paid (`FreeSeatLoaderTest`)
+- [x] Under load: no new code was planned, but the test found a deadlock between a payment and a release, which is fixed by locking the hold row first (see Decisions). Test that 100 buyers paying at the same moment give a balance equal to the sum of the prices and a ledger that adds up to zero, that 10 requests with one key make one charge, and that a payment and the expiry sweep racing for one hold have exactly one winner and the ledger agrees with the order (`ChargeRaceTest`)
+- [x] Update this file and the README with what was built and any decisions (Phase 31 built: a buyer pays an order with `POST /ledger/charges` and an admin reads the money with `GET /ledger/balance`; the payment is pretend and is recorded in the ledger; the idempotency key is kept in PostgreSQL so a repeat never charges twice; a restart keeps the one-seat rule for paid seats; many buyers paying at once, ten requests with one key and a payment racing the end of its hold all end in a consistent state, and the race test found and fixed a deadlock; 428 tests pass in total; decisions and known gaps are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -442,7 +443,8 @@ Today the ledger can post a payment, but no buyer can pay. An order stays PENDIN
 - Limits: a request that runs longer than 60 seconds loses its mark, and if Redis cannot save the answer, a repeat
   runs again. The one-seat-per-buyer rule and the database still stop a second hold.
 - Fix for later: when charges arrive (Phase 31), keep the key in PostgreSQL in the same transaction as the change, so a
-  repeat can never charge twice. The hold endpoint can move to the same way then.
+  repeat can never charge twice. The hold endpoint can move to the same way then. Phase 31 did this for charges; the hold and
+  checkout endpoints still use the Redis service.
 - Basic CI was added early, before Phase 41: GitHub Actions runs all tests on pull requests to `main` and skips changes
   to Markdown files only. After a merge it runs again only when `pom.xml` changed, so the Maven downloads stay cached.
 - Phase 16 scope: expiry only. Checkout (Phase 18) must check `expires_at` itself, because the sweep runs every few
@@ -750,3 +752,40 @@ Today the ledger can post a payment, but no buyer can pay. An order stays PENDIN
   ledger cannot delete rows, so each test uses its own tenants. `LedgerBalancedTest` runs 100 postings and then payments,
   part refunds and double reversals from many threads and checks that every transaction has two rows that add up to zero. A
   demo was left out again. The whole test suite has 401 tests and takes about 12 minutes.
+- Phase 31 makes the payment pretend: no card, no provider, no gateway. `ChargeService.charge` pays the whole price of one
+  pending order in one database transaction: the order becomes PAID, the hold CONVERTED, the seat SOLD, `CASH` and
+  `TICKET_REVENUE` get the price, a `charges` row is saved and an `ORDER_PAID` event is written to the outbox. Everything
+  changes or nothing does. There are no partial payments and one currency. The event holds ids and the price only, and
+  nothing acts on it yet, so the buyer gets no message.
+- The `Idempotency-Key` of a charge is kept in PostgreSQL, in the `charges` table (migration `V23`), in the same transaction as
+  the change. The order is unique and so is the key per tenant and buyer, so the database stops a double charge even if the
+  code is wrong. A repeat looks the key up first and gets the first charge back, and `ChargeService.Result` says whether it
+  was a repeat, so the endpoint answers 201 or 200. If two requests with one key arrive together, the loser fails with a
+  duplicate, a seat version or an "already paid" error, and then looks the key up again and returns the winner's charge. The
+  same key for another order is `VALIDATION_FAILED` (400); no new error code was added. A new key for an order that is already
+  paid is `INVALID_STATE_TRANSITION`. An order of someone else, or of another tenant, is `NOT_FOUND`.
+- A free order (price 0) is paid with no ledger posting, because the ledger refuses an amount of 0. Its charge has no
+  `ledger_transaction_id`, and a check in the database says a charge with money must have one.
+- Payment against the end of a hold: the first plan was that the seat `@Version` alone picks one winner, and it does, but
+  `ChargeRaceTest` showed it is not enough. A payment and a release started together deadlocked in PostgreSQL in 14 of 30
+  rounds, because they locked the order and hold rows in opposite orders, and PostgreSQL cancelled one with a 500. The fix is
+  that `ChargeService` locks the hold row first (`SeatHoldRepository.findByIdForUpdate`) and reads its status after the lock.
+  Release and expiry change the hold first too, so the other side waits instead of deadlocking. The seat version stays as the
+  last guard. The expiry sweep cannot race a payment at one instant, because both check the clock, so the test races the sweep
+  within a hold that lives 20 to 80 ms, and races the release at once.
+- `GET /ledger/balance` is for an `ADMIN` and shows the balance of each account of the admin's own tenant, each one a SUM of
+  the rows, and the total, which must be 0. It has no paging and no date range, because there are only two accounts. The paths
+  are under `/ledger`, so `SecurityConfig` has two rules of its own and the `/admin/**` rule does not cover them.
+- A payment never touches Redis, so a buyer who paid stays in the holders set while the app runs. `FreeSeatLoader` now builds
+  the set from ACTIVE and CONVERTED holds, so a restart keeps the one-seat-per-buyer rule for a paid seat. Only an ended hold
+  (expired or released) lets the buyer go.
+- Known gaps of Phase 31: a release that loses to a payment can still throw a raw `OptimisticLockingFailureException`, which
+  the API answers with a 500 (the expiry sweep catches it and logs it); `HoldReleaseService` would need the same hold lock and
+  a status check to refuse cleanly. There is no refund endpoint and orders still have no REFUNDED status, though the ledger can
+  reverse a payment. A buyer pays inside the hold window, with no separate payment window. The hold and checkout endpoints
+  still use the Redis idempotency service. The `OrderResponse` comment still says paying does not exist.
+- `ChargeServiceTest`, `ChargeRepeatTest`, `ChargeEndpointTest` and `ChargeRaceTest` run on throwaway containers (the first two
+  on Postgres only, without a transaction of their own, because the service opens its own). Each test has its own tenant,
+  because the ledger cannot delete rows. `ChargeRaceTest` runs 100 buyers paying at once, 10 requests with one key, and 30
+  rounds of a payment against a release or the sweep. It depends on timing, so a failure in CI is worth a look. A demo was left
+  out again. The whole test suite has 428 tests and takes about 12 minutes.
