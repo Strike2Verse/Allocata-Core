@@ -49,7 +49,7 @@ public class WaitlistEntry {
 		this.eventId = eventId;
 		this.userId = userId;
 		this.status = WaitlistStatus.WAITING;
-		this.createdAt = Instant.now();
+		this.createdAt = JoinClock.next();
 	}
 
 	/** The buyer is next in line. Only a WAITING entry can be promoted. */
