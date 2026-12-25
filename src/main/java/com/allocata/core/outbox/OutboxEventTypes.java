@@ -11,6 +11,7 @@ public final class OutboxEventTypes {
 	public static final String HOLD_RELEASED = "HOLD_RELEASED";
 	public static final String ORDER_CREATED = "ORDER_CREATED";
 	public static final String ORDER_CANCELLED = "ORDER_CANCELLED";
+	public static final String ORDER_PAID = "ORDER_PAID";
 	public static final String WAITLIST_PROMOTED = "WAITLIST_PROMOTED";
 
 	private OutboxEventTypes() {
