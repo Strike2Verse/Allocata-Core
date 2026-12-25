@@ -69,6 +69,12 @@ allocata:
     delay: 1h
     # The platform's share of a day's charges, in percent, from 0 to 100.
     fee-percent: 5
+  reconciliation:
+    # The job that checks each tenant's ledger against its charges, settlements and orders and logs every
+    # difference as a warning. It only reports. It waits initial-delay after the app starts, then delay
+    # between runs.
+    initial-delay: 1m
+    delay: 1h
   breaker:
     # A circuit breaker remembers the last window-size calls to a service. When more than
     # failure-rate-percent of them failed, it refuses calls for the cooldown, then lets one test
