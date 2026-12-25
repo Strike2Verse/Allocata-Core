@@ -29,7 +29,8 @@
 - Phase 27 complete
 - Phase 28 complete
 - Phase 29 complete
-- Next: Phase 30, step 1 (post a pair of ledger entries)
+- Phase 30 complete
+- Next: Phase 31, to be planned
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -293,11 +294,11 @@ Today a buyer who is promoted from the waitlist is never told. The seat is held 
 
 ## Phase 30: The ledger core
 Today the ledger table and its rules exist, but nothing writes to it. The database already blocks edits and requires every transaction to add up to zero. Now the code that uses it is built: a payment is posted as a pair of entries, a balance is worked out by adding up entries, and a mistake is fixed by a reversal, never by an edit. A payment of 5000 cents puts +5000 on `CASH` and -5000 on `TICKET_REVENUE` in one database transaction. There is no endpoint yet; that is Phase 31. Nothing is linked to an order yet either.
-- [ ] Post a pair: `LedgerAccount` (`CASH` and `TICKET_REVENUE`) and `LedgerService.post`, which writes a debit and a credit in one database transaction. Test that a post writes two rows with the same transaction id and opposite signs, that an amount of 0 or less is refused, and that two equal accounts are refused (`LedgerServiceTest`)
-- [ ] Balances by SUM: `LedgerService.balance` adds up the entries of a tenant and an account, with a SUM query in `LedgerEntryRepository` and an index on tenant and account. A balance is never stored. Test that the balance is the sum of the postings, that all accounts of a tenant add up to 0, and that another tenant's entries are not counted (`LedgerBalanceTest`)
-- [ ] Reversals: a new migration adds `reverses_transaction_id` and a unique index, and `LedgerService.reverse` posts a new transaction with every sign flipped. A transaction can be reversed once, and a reversal cannot be reversed. Test that a reversal flips every row and the balance goes back, that the original rows are untouched, that a second reversal and a reversal of a reversal are refused, even when two arrive at the same moment, and that a transaction of another tenant is not found (`LedgerReversalTest`)
-- [ ] Always balanced: many postings, part refunds and reversals, some at the same moment. Test that after 50 threads post and reverse, every transaction adds up to 0 and so does every tenant (`LedgerBalancedTest`)
-- [ ] Update this file and the README with what was built and any decisions
+- [x] Post a pair: `LedgerAccount` (`CASH` and `TICKET_REVENUE`) and `LedgerService.post`, which writes a debit and a credit in one database transaction. Test that a post writes two rows with the same transaction id and opposite signs, that an amount of 0 or less is refused, and that two equal accounts are refused (`LedgerServiceTest`)
+- [x] Balances by SUM: `LedgerService.balance` adds up the entries of a tenant and an account, with a SUM query in `LedgerEntryRepository` and an index on tenant and account. A balance is never stored. Test that the balance is the sum of the postings, that all accounts of a tenant add up to 0, and that another tenant's entries are not counted (`LedgerBalanceTest`)
+- [x] Reversals: a new migration adds `reverses_transaction_id` and a unique index, and `LedgerService.reverse` posts a new transaction with every sign flipped. A transaction can be reversed once, and a reversal cannot be reversed. Test that a reversal flips every row and the balance goes back, that the original rows are untouched, that a second reversal and a reversal of a reversal are refused, even when two arrive at the same moment, and that a transaction of another tenant is not found (`LedgerReversalTest`)
+- [x] Always balanced: many postings, part refunds and reversals, some at the same moment. Test that after 50 threads post and reverse, every transaction adds up to 0 and so does every tenant (`LedgerBalancedTest`)
+- [x] Update this file and the README with what was built and any decisions (Phase 30 built: a payment is posted to the ledger as a debit and a credit, balances are worked out by adding up entries, a mistake is fixed by a reversal that can be done once, and the ledger stays balanced under many threads; a waitlist ordering bug found on the way is fixed; 401 tests pass in total; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -709,3 +710,34 @@ Today the ledger table and its rules exist, but nothing writes to it. The databa
 - `NotificationRoundTripTest` runs the whole trip on Postgres, Redis and RabbitMQ containers, with the retry waits cut to 200
   ms to 1 s, and takes about 25 seconds. The breaker does not open in it, because so few failures cannot trip a window of 20;
   the opening is covered by `NotificationSenderTest` and `NotificationHandlerTest`. A demo was left out again.
+- Phase 30 builds the code on top of the ledger table of Phase 6. `LedgerService.post` writes a debit and a credit of the same
+  amount in one database transaction, between two different accounts of the enum `LedgerAccount` (`CASH` and `TICKET_REVENUE`,
+  stored as text). The amount must be greater than zero and the service puts the minus sign on the credit itself, so a caller
+  cannot post a "negative payment". A bad amount or two equal accounts throw a plain `IllegalArgumentException` and write
+  nothing, because they are bugs of the caller.
+- A balance is never stored. `LedgerService.balance` adds up the signed rows of a tenant and an account with a SUM, as a `long`
+  because many amounts can add up to more than an `int`. The signs stay as in the rows (debit positive, credit negative), so
+  `TICKET_REVENUE` is negative after sales, and `LedgerService.total` of a tenant must always be 0. Migration `V21` adds an
+  index on tenant and account that also holds the amount, so the sum can be read from the index.
+- A mistake is fixed by `LedgerService.reverse`: a new transaction with every row copied and its sign flipped, whose rows name
+  the transaction they undo (`reverses_transaction_id`, migration `V22`). A transaction can be reversed once and a reversal
+  cannot be reversed. The service checks first, for a clear answer, and a unique index decides when two requests arrive
+  together; the second gets the same refusal. The refusals are `ApiException` (`NOT_FOUND` for an unknown transaction or one
+  of another tenant, `INVALID_STATE_TRANSITION` for a second reversal), because a request can cause them from Phase 31 on.
+  The reversal rows share the transaction they undo, so the unique index includes the account: it holds for every transaction
+  that posts each account once, which is all `post` writes. A part refund is not a reversal; it is a normal posting the other
+  way. `findByTransactionId` ignores the tenant and stays for the tests only; the service uses the lookup with a tenant.
+- Phase 30 has no endpoint and nothing in the ledger points to an order, an idempotency key or a currency. The charges and
+  balance endpoints, the idempotency key and the link to orders come with Phase 31. Orders still have no REFUNDED status.
+- A full test run in Phase 30 failed in three waitlist tests that had nothing to do with the ledger. Their join time came from
+  `Instant.now()`. On this Windows machine the clock moves only about every 2 ms, so buyers who joined together got the same
+  time and were ordered by their random ids, and Java keeps 100 nanoseconds while PostgreSQL keeps microseconds, so a time
+  could look earlier or later than its stored copy. Two buyers got the same place (1, 2, 3, 3, 5) and the wrong buyer could be
+  promoted. `JoinClock` now gives each entry a time cut to whole microseconds and later than the one before, so the line
+  keeps the order of joining. Two application instances share no clock and can still tie in the same microsecond; then the
+  id decides and the places stay consistent. `WaitlistJoinTimeTest` covers it.
+- `LedgerServiceTest`, `LedgerBalanceTest`, `LedgerReversalTest` and `LedgerBalancedTest` run on a throwaway Postgres. They do
+  not run inside a transaction of their own, because the database checks that a transaction adds up to zero at COMMIT. The
+  ledger cannot delete rows, so each test uses its own tenants. `LedgerBalancedTest` runs 100 postings and then payments,
+  part refunds and double reversals from many threads and checks that every transaction has two rows that add up to zero. A
+  demo was left out again. The whole test suite has 401 tests and takes about 12 minutes.
