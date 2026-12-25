@@ -3,6 +3,7 @@ package com.allocata.core.charge;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -68,22 +69,57 @@ public class ChargeService {
 	}
 
 	/**
-	 * Pays the buyer's order for its whole price.
+	 * The answer to a payment request.
 	 *
-	 * @param idempotencyKey from the request header; repeats of a key come in a later step
-	 * @throws ApiException {@code VALIDATION_FAILED} for a bad key, {@code NOT_FOUND} if the order is not the
-	 *         buyer's, {@code INVALID_STATE_TRANSITION} if the order is not pending or the event is not on sale,
-	 *         {@code HOLD_EXPIRED} if the hold has ended
+	 * @param charge the charge that pays the order
+	 * @param repeated true if the order was already paid by an earlier request with the same key, so
+	 *        nothing was changed this time
 	 */
-	public Charge charge(CurrentUser user, UUID orderId, String idempotencyKey) {
+	public record Result(Charge charge, boolean repeated) {
+	}
+
+	/**
+	 * Pays the buyer's order for its whole price. A repeat of a request (same buyer, same key, same
+	 * order) changes nothing and returns the first charge.
+	 *
+	 * @throws ApiException {@code VALIDATION_FAILED} for a bad key or a key already used for another order,
+	 *         {@code NOT_FOUND} if the order is not the buyer's, {@code INVALID_STATE_TRANSITION} if the order
+	 *         is not pending or the event is not on sale, {@code HOLD_EXPIRED} if the hold has ended
+	 */
+	public Result charge(CurrentUser user, UUID orderId, String idempotencyKey) {
 		IdempotencyKey.check(idempotencyKey);
-		try {
-			return transaction.execute(status -> pay(user, orderId, idempotencyKey));
+		// The usual repeat: the key is already in the table, so nothing else is looked at.
+		Optional<Charge> earlier = charges.findByTenantIdAndUserIdAndIdempotencyKey(user.tenantId(), user.userId(),
+				idempotencyKey);
+		if (earlier.isPresent()) {
+			return repeat(earlier.get(), orderId);
 		}
-		catch (OptimisticLockingFailureException | DataIntegrityViolationException e) {
+		try {
+			return new Result(transaction.execute(status -> pay(user, orderId, idempotencyKey)), false);
+		}
+		catch (ApiException | OptimisticLockingFailureException | DataIntegrityViolationException e) {
+			// Two requests with one key can arrive together. The one that lost fails in one of the ways above,
+			// but the key is in the table by now, so the answer is the winner's charge, not an error.
+			Optional<Charge> winner = charges.findByTenantIdAndUserIdAndIdempotencyKey(user.tenantId(),
+					user.userId(), idempotencyKey);
+			if (winner.isPresent()) {
+				return repeat(winner.get(), orderId);
+			}
+			if (e instanceof ApiException api) {
+				throw api;
+			}
 			// Something else changed the same seat or order at the same moment, and this payment lost.
 			throw refusalAfterRace(orderId, e);
 		}
+	}
+
+	/** A key belongs to one order. Using it again for the same order is a repeat, for another one it is a mistake. */
+	private Result repeat(Charge earlier, UUID orderId) {
+		if (!earlier.getOrderId().equals(orderId)) {
+			throw new ApiException(ErrorCode.VALIDATION_FAILED,
+					"This Idempotency-Key was already used for another order");
+		}
+		return new Result(earlier, true);
 	}
 
 	/** Runs inside the transaction. Every change is saved at the end, or none is. */

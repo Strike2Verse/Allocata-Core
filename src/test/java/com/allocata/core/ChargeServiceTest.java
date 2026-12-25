@@ -124,7 +124,7 @@ class ChargeServiceTest {
 	void payingChangesOrderHoldSeatAndLedgerTogether() {
 		Setup s = newOrder(5000, Instant.now().plus(5, ChronoUnit.MINUTES));
 
-		Charge charge = service.charge(s.buyer, s.order.getId(), "key-1");
+		Charge charge = service.charge(s.buyer, s.order.getId(), "key-1").charge();
 
 		assertThat(charge.getAmountCents()).isEqualTo(5000);
 		assertThat(charge.getLedgerTransactionId()).isNotNull();
@@ -153,7 +153,7 @@ class ChargeServiceTest {
 	void aFreeOrderIsPaidWithoutALedgerPosting() {
 		Setup s = newOrder(0, Instant.now().plus(5, ChronoUnit.MINUTES));
 
-		Charge charge = service.charge(s.buyer, s.order.getId(), "key-1");
+		Charge charge = service.charge(s.buyer, s.order.getId(), "key-1").charge();
 
 		assertThat(charge.getAmountCents()).isZero();
 		assertThat(charge.getLedgerTransactionId()).isNull();
