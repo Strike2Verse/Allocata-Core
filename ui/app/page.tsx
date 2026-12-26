@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 
 import { SESSION_COOKIE } from '../lib/session';
 import { EventList } from './event-list';
+import { QueueCounters } from './queue-counters';
 import { SeatCounters } from './seat-counters';
 
 /** The dashboard. */
@@ -18,6 +19,7 @@ export default async function DashboardPage() {
         <button type="submit">Log out</button>
       </form>
       <SeatCounters />
+      <QueueCounters />
       <EventList />
     </main>
   );
