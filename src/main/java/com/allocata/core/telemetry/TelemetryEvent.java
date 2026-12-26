@@ -2,6 +2,8 @@ package com.allocata.core.telemetry;
 
 import java.time.Instant;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 /**
  * What the live stream shows about one event: its type, its id, a time and the correlation id of whatever caused it.
  * It has no payload, name, email or user id, on purpose. The tenant is not a part of it either: the
@@ -12,5 +14,6 @@ import java.time.Instant;
  * @param time          the time of the event
  * @param correlationId the correlation id of the request or run that caused it, or null
  */
-public record TelemetryEvent(String type, String eventId, Instant time, String correlationId) {
+public record TelemetryEvent(String type, @JsonProperty("event_id") String eventId, Instant time,
+		@JsonProperty("correlation_id") String correlationId) {
 }
