@@ -35,7 +35,8 @@
 - Phase 33 complete
 - Phase 34 complete
 - Phase 35 complete
-- Next: Phase 36, step 1 (project and login)
+- Phase 36 complete
+- Next: Phase 37 (chaos backend), plan first
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -350,11 +351,11 @@ Today the only way to see what the app is doing is to read its logs. Now an admi
 
 ## Phase 36: Dashboard UI
 Today the live stream can only be read with a tool such as `curl`. Now a small web page lets an admin log in and watch the events of their tenant and a few numbers change. It is a Next.js project in a new `ui/` folder, the first frontend of the project. The browser talks only to the Next.js server, and that server calls the app with the admin's token, so the token stays out of the URL and out of page scripts, and the app needs no CORS change. Next.js sends anonymous usage data to its maker unless told not to, so it is turned off, and the page has no analytics or tracking. The versions of Node and Next.js are checked before anything is installed. Only fake data is shown; the `demo` profile already creates fake admins. The counts of the queue and the dead-letter queue are for the whole system, not one tenant: an admin sees only numbers.
-- [ ] The project and login: a Next.js project in `ui/` with telemetry off, its build output and packages ignored by Git, and a login page whose server side calls `POST /auth/login` and keeps the token in an `HttpOnly` cookie. Check that it builds, that a demo admin can log in and that a wrong password is refused
-- [ ] Live event list: the page shows the events of `GET /telemetry/events` through the Next.js server, and connects again when the stream ends. Check that a hold shows up on the page
-- [ ] Seat counters: a new admin endpoint gives the free seats and active holds of the admin's tenant, and the page shows them. Test that the numbers follow a hold and that another tenant's seats are not counted
-- [ ] Queue counts: a new admin endpoint gives the number of messages in the events queue and in the dead-letter queue, and the page shows them. Test that the numbers follow the queues and that a buyer gets 403
-- [ ] Update this file and the README with what was built and any decisions
+- [x] The project and login: a Next.js project in `ui/` with telemetry off, its build output and packages ignored by Git, and a login page whose server side calls `POST /auth/login` and keeps the token in an `HttpOnly` cookie. Check that it builds, that a demo admin can log in and that a wrong password is refused
+- [x] Live event list: the page shows the events of `GET /telemetry/events` through the Next.js server, and connects again when the stream ends. Check that a hold shows up on the page
+- [x] Seat counters: a new admin endpoint gives the free seats and active holds of the admin's tenant, and the page shows them. Test that the numbers follow a hold and that another tenant's seats are not counted
+- [x] Queue counts: a new admin endpoint gives the number of messages in the events queue and in the dead-letter queue, and the page shows them. Test that the numbers follow the queues and that a buyer gets 403
+- [x] Update this file and the README with what was built and any decisions (Phase 36 built: a Next.js dashboard with admin login, the live event list, seat counters and queue counts, and two admin endpoints; 525 Java tests pass in total; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -900,3 +901,10 @@ Today the live stream can only be read with a tool such as `curl`. Now a small w
 - `TelemetryConnections` allows 100 open streams per instance (`max-connections`), sends a comment every 15 seconds (`heartbeat`) to find clients that are gone, and ends a stream after 30 minutes (`connection-time`). One stream too many gets 429 `RATE_LIMITED`. For that, `GlobalExceptionHandler` now sets the content type of every error to JSON, also for a caller that asked for `text/event-stream`.
 - Known gaps of Phase 35: there is no replay; the 100 streams are shared by all tenants, so one tenant can use them all; events are written to the streams one after another, so a very slow client can delay the others; the heartbeat runs on the same scheduler as the background jobs; a stream stays open after the admin's token expires, until it ends. The timeout test imitates the server instead of waiting, the stream was tested with `MockMvc` and not over a real network connection, and a demo was left out again.
 - The test suite now has 521 tests. The last full run on the author's PC took about 18 minutes.
+- Phase 36 adds the first frontend, a Next.js 16 app in `ui/` with React 19 and TypeScript 5.9 (7 is a rewrite and was not tried). `package-lock.json` is committed. Node 20.9 or newer is needed; it was built with Node 26.
+- The browser talks only to the Next.js server. That server keeps the token in an `HttpOnly`, `SameSite=Strict` cookie and adds it when it calls the app, so the app needs no CORS change. The page reads the role from the token only to decide what to show; the app checks the token on every call. A login form sent from another site is refused. The cookie is `Secure` only over https, because a laptop serves plain http.
+- Next.js telemetry is off through `ui/scripts/next.mjs`, so the app must be started with `npm run ...`; `npx next` would skip it. `next.config.mjs` also stops `next dev` from writing files with instructions for AI tools. `next dev` still asks the npm registry for the newest version.
+- The live list reads the stream with `fetch`, not `EventSource`, so it sees the status code and can go to the login page when the login has ended. It keeps the newest 50 events, shows a repeated event once and connects again 3 seconds after a stream ends.
+- `GET /admin/seat-counts` counts the `AVAILABLE` seats of events on sale and the `ACTIVE` holds of the admin's tenant. `GET /admin/queue-counts` counts the messages in the events queue and the dead-letter queue of the whole system, without the ones a consumer is working on. The page asks every 5 and every 10 seconds.
+- Known gaps of Phase 36: the UI has no automated tests and CI does not build it; it was checked by hand in a browser and with requests to the running app, and connecting again after a stream ends was not tried. Every call comes from the Next.js server, so all users of the dashboard share one rate limit of the app (100 requests and 10 logins a minute), and one open tab uses about 18 requests a minute. Logging out removes the cookie but the token stays valid until it expires. The dashboard is not part of Docker Compose.
+- The Java test suite now has 525 tests. The last full run on the author's PC took 23 minutes, so the time limit of the CI job was raised from 20 to 25 minutes.

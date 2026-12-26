@@ -134,6 +134,31 @@ curl -N -H "Authorization: Bearer $TOKEN" http://localhost:8080/telemetry/events
 Each event shows its type, id, time and correlation id. Events from before you
 connected are not sent. A stream ends after 30 minutes; run the command again.
 
+### Dashboard
+
+A small web page for admins. It needs Node 20.9 or newer. Start the stack, then
+start the app with the fake demo users:
+
+```bash
+SPRING_PROFILES_ACTIVE=demo ./mvnw spring-boot:run
+```
+
+In Windows Command Prompt, run `set SPRING_PROFILES_ACTIVE=demo` and then
+`mvnw.cmd spring-boot:run`.
+
+In a second terminal:
+
+```bash
+cd ui
+npm ci
+npm run dev
+```
+
+Open http://localhost:3000 and log in as `arena-admin@example.com` with the
+password `demo-password`. These accounts exist only with the `demo` profile, so
+never use that profile on a server others can reach. Set `ALLOCATA_API_URL` if
+the app is not on `http://localhost:8080`.
+
 ### API documentation
 With the app running, open http://localhost:8080/swagger-ui.html to read and try
 the endpoints. Log in with `POST /auth/login`, then paste the token into
@@ -190,7 +215,7 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 35 (live events) is complete. Built and
+**Current phase:** Phase 36 (dashboard) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database
@@ -223,6 +248,7 @@ tested so far:
 - reconciliation: a check compares the ledger of each tenant with its charges, settlements and paid orders (the ledger adds up to zero, the cash and revenue balances match the charges, each charge and each settlement has exactly its ledger rows, each settlement's sum matches the charges of its day, and each paid order has one charge of its price). It reads in one consistent snapshot and only reports; it never fixes anything. A job runs it every hour and logs each difference as a warning with the tenant id, the check and the amounts, and no personal data. An admin can run it for their own tenant with `GET /ledger/reconciliation`
 - logs as JSON, one object per line, with a correlation id and trace id that follow a request through the outbox and RabbitMQ to the consumer; each scheduled job run has an id of its own
 - a live stream of events for admins (`GET /telemetry/events`, Server-Sent Events), each admin seeing only their own tenant
+- a dashboard in `ui/` (Next.js) where an admin logs in and watches live events, free seats, active holds and the queue counts
 - GitHub Actions running the tests on pull requests, and on `main` when `pom.xml` changes
 
 Refunds, a message to the buyer when an order is paid, and a real email or SMS provider are not built yet.
