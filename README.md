@@ -114,6 +114,14 @@ Use your own values if you changed `POSTGRES_USER` or `POSTGRES_DB` in
 
 Stop the app with `Ctrl+C`.
 
+### Logs
+
+The console log is JSON, one object per line. A request's lines have the fields
+`correlationId` and `traceId`, and so do the consumer's lines for the events that
+request caused. To follow one request, search the log for its `X-Correlation-ID`
+response header. `LOG_FORMAT` changes the layout (`logstash` by default, or `ecs`
+or `gelf`); an empty value gives plain text.
+
 ### API documentation
 With the app running, open http://localhost:8080/swagger-ui.html to read and try
 the endpoints. Log in with `POST /auth/login`, then paste the token into
@@ -170,7 +178,7 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 33 (reconciliation) is complete. Built and
+**Current phase:** Phase 34 (structured logs) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database
@@ -201,6 +209,7 @@ tested so far:
 - charges: a buyer pays an order with `POST /ledger/charges` (pretend payment, no card or provider). The order becomes PAID, the seat SOLD, and the ledger records the price, all in one database transaction. The `Idempotency-Key` is required and kept in PostgreSQL, so a repeat gets the same charge back (200) and never charges twice. An admin reads the balance of each account and the total, which must be 0, with `GET /ledger/balance`. A paid buyer still cannot hold a second seat after a restart, and tests with 100 buyers paying at once, 10 requests with one key, and a payment racing the end of its hold check that the money and the seats stay consistent
 - a daily settlement job: every day that is over, for every tenant, the charges of the day are added up and a platform fee (5 percent by default, a setting) is posted to the ledger as a debit on `TICKET_REVENUE` and a credit on `PLATFORM_FEE`, so the ledger still adds up to zero. A settlement table keeps one row per tenant and day, so a day is settled once even if the job runs twice or in two places at once, and days missed while the app was down are settled by the next run. Today is never settled, and the log shows counts only
 - reconciliation: a check compares the ledger of each tenant with its charges, settlements and paid orders (the ledger adds up to zero, the cash and revenue balances match the charges, each charge and each settlement has exactly its ledger rows, each settlement's sum matches the charges of its day, and each paid order has one charge of its price). It reads in one consistent snapshot and only reports; it never fixes anything. A job runs it every hour and logs each difference as a warning with the tenant id, the check and the amounts, and no personal data. An admin can run it for their own tenant with `GET /ledger/reconciliation`
+- logs as JSON, one object per line, with a correlation id and trace id that follow a request through the outbox and RabbitMQ to the consumer; each scheduled job run has an id of its own
 - GitHub Actions running the tests on pull requests, and on `main` when `pom.xml` changes
 
 Refunds, a message to the buyer when an order is paid, and a real email or SMS provider are not built yet.
