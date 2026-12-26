@@ -9,6 +9,7 @@ import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Component;
 
+import com.allocata.core.logging.LogContext;
 import com.allocata.core.outbox.RabbitOutboxPublisher;
 
 /**
@@ -21,6 +22,9 @@ import com.allocata.core.outbox.RabbitOutboxPublisher;
  *
  * <p>An event can arrive more than once, because the relay sends at least once. Real handlers
  * will have to cope with that.
+ *
+ * <p>While a message is handled, the correlation id and trace id from its headers are in the logging
+ * context, so these log lines can be found together with those of the request that caused the event.
  */
 @Component
 public class OutboxEventConsumer {
@@ -36,6 +40,15 @@ public class OutboxEventConsumer {
 	/** Can be turned off with {@code allocata.queue.consumer-enabled}, which the tests do. */
 	@RabbitListener(queues = RabbitTopologyConfig.QUEUE, autoStartup = "${allocata.queue.consumer-enabled:true}")
 	public void consume(Message message) {
+		// The ids are taken out again when the block ends, also when the handler throws.
+		try (LogContext.Restored ignored = LogContext.restore(
+				header(message, RabbitOutboxPublisher.CORRELATION_ID_HEADER),
+				header(message, RabbitOutboxPublisher.TRACE_ID_HEADER))) {
+			handle(message);
+		}
+	}
+
+	private void handle(Message message) {
 		Object type = message.getMessageProperties().getHeader(RabbitOutboxPublisher.EVENT_TYPE_HEADER);
 		if (type == null) {
 			log.warn("Rejected a message with no event type (routing key {})",

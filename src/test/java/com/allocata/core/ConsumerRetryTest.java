@@ -3,12 +3,15 @@ package com.allocata.core;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 import org.springframework.amqp.core.AmqpAdmin;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -72,9 +75,12 @@ class ConsumerRetryTest {
 
 		final AtomicInteger calls = new AtomicInteger();
 		volatile int failFirst;
+		/** The correlation id in the logging context at each call. */
+		final List<String> correlationIds = new CopyOnWriteArrayList<>();
 
 		@Override
 		public void handle(ReceivedEvent event) {
+			correlationIds.add(String.valueOf(MDC.get("correlationId")));
 			if (calls.incrementAndGet() <= failFirst) {
 				throw new IllegalStateException("the handler is having a bad moment");
 			}
@@ -105,6 +111,7 @@ class ConsumerRetryTest {
 	void reset() {
 		handler.calls.set(0);
 		handler.failFirst = 0;
+		handler.correlationIds.clear();
 		admin.purgeQueue(RabbitTopologyConfig.QUEUE);
 		admin.purgeQueue(RabbitTopologyConfig.DEAD_LETTER_QUEUE);
 	}
@@ -132,6 +139,18 @@ class ConsumerRetryTest {
 		// If more tries were allowed, the sixth would come after the longest wait, 800 ms.
 		sleep(2000);
 		assertThat(handler.calls.get()).isEqualTo(5);
+	}
+
+	@Test
+	void aRetriedMessageStillHasItsIdsOnEveryTry() {
+		handler.failFirst = 2;
+		OutboxEvent event = newEvent();
+		event.keepIds("fake-retry-1", null);
+
+		publisher.publish(event);
+
+		Awaitility.await().atMost(Duration.ofSeconds(15)).until(() -> handler.calls.get() == 3);
+		assertThat(handler.correlationIds).containsExactly("fake-retry-1", "fake-retry-1", "fake-retry-1");
 	}
 
 	private static OutboxEvent newEvent() {
