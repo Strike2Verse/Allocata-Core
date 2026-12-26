@@ -11,7 +11,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  *
  * @param type          the event type, like {@code HOLD_CREATED}
  * @param eventId       the id of the outbox event, or null
- * @param time          the time of the event
+ * @param time          when the app received the event for the stream
  * @param correlationId the correlation id of the request or run that caused it, or null
  */
 public record TelemetryEvent(String type, @JsonProperty("event_id") String eventId, Instant time,
