@@ -34,7 +34,8 @@
 - Phase 32 complete
 - Phase 33 complete
 - Phase 34 complete
-- Next: Phase 35, step 1 (event bus)
+- Phase 35 complete
+- Next: Phase 36 (dashboard UI), plan first
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -340,12 +341,12 @@ Today a request gets a correlation id and a trace id, and the log pattern prints
 
 ## Phase 35: Live events (SSE)
 Today the only way to see what the app is doing is to read its logs. Now an admin can open one connection to `GET /telemetry/events` and see the events of their own tenant as they happen, over SSE (Server-Sent Events), one long HTTP response that the server keeps writing to. The events come from RabbitMQ into a small event bus in the app. The stream gets its own temporary queue, so every instance of the app receives a copy and the work queue is not touched. A message on the stream has only the event type, the event id, the time and the correlation id, never a payload, a name, an email or a user id. A caller can choose their own correlation id, so it is shown only if it passes the safe-id rule. There is no replay: events sent while nobody is connected are not shown later, although they are still in the outbox table. The browser's `EventSource` cannot send the `Authorization` header, so the dashboard of Phase 36 will read the stream another way, and the token is never put in the URL.
-- [ ] Event bus: `TelemetryBus` keeps the listeners of each tenant in memory and gives each a `TelemetryEvent`, and a listener that fails does not stop the others. Test that a listener gets only the events of its own tenant and that a removed listener gets nothing (`TelemetryBusTest`)
-- [ ] The endpoint: `TelemetryController` serves `GET /telemetry/events` as `text/event-stream`, for the `ADMIN` role, with the tenant taken from the token. Test that an admin receives an event put on the bus, that a buyer gets 403 and a caller without a token 401, and that another tenant's events do not arrive (`TelemetryEndpointTest`)
-- [ ] Feed the bus from RabbitMQ: `TelemetryListener` reads a temporary queue of its own, bound to the events exchange, and puts each event on the bus. Test that a published event reaches the bus, that the work queue still gets it, and that the message has no payload (`TelemetryFeedTest`)
-- [ ] Healthy connections: a heartbeat, removal of a connection that closed or timed out, and a limit on open connections, with settings in `application.yml`. Test that a closed connection is removed and that one connection too many is refused (`TelemetryConnectionTest`)
-- [ ] The whole path: a real hold request, the outbox, the relay, RabbitMQ and the stream. Test that the admin's stream shows `HOLD_CREATED` with the correlation id of the request (`TelemetryStreamTest`)
-- [ ] Update this file and the README with what was built and any decisions
+- [x] Event bus: `TelemetryBus` keeps the listeners of each tenant in memory and gives each a `TelemetryEvent`, and a listener that fails does not stop the others. Test that a listener gets only the events of its own tenant and that a removed listener gets nothing (`TelemetryBusTest`)
+- [x] The endpoint: `TelemetryController` serves `GET /telemetry/events` as `text/event-stream`, for the `ADMIN` role, with the tenant taken from the token. Test that an admin receives an event put on the bus, that a buyer gets 403 and a caller without a token 401, and that another tenant's events do not arrive (`TelemetryEndpointTest`)
+- [x] Feed the bus from RabbitMQ: `TelemetryListener` reads a temporary queue of its own, bound to the events exchange, and puts each event on the bus. Test that a published event reaches the bus, that the work queue still gets it, and that the message has no payload (`TelemetryFeedTest`)
+- [x] Healthy connections: a heartbeat, removal of a connection that closed or timed out, and a limit on open connections, with settings in `application.yml`. Test that a closed connection is removed and that one connection too many is refused (`TelemetryConnectionTest`)
+- [x] The whole path: a real hold request, the outbox, the relay, RabbitMQ and the stream. Test that the admin's stream shows `HOLD_CREATED` with the correlation id of the request (`TelemetryStreamTest`)
+- [x] Update this file and the README with what was built and any decisions (Phase 35 built: an event bus, `GET /telemetry/events` fed from RabbitMQ, a heartbeat and a connection limit, and a test of the whole path; 521 tests pass in total; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -885,3 +886,9 @@ Today the only way to see what the app is doing is to read its logs. Now an admi
 - The relay sends the ids saved on the row as the headers `correlation-id` and `trace-id`, not the id of its own run. The consumer checks them again (`LogContext.restore`), because anyone who can write to the queue can set headers, and removes them after each message, because the thread is reused. A retried message keeps its headers, so nothing had to be copied.
 - Known gaps of Phase 34: lines that Spring logs between the tries of a message, or after the last one, are outside the consumer's block and have no ids. A line of the relay about one event shows the run id, not the id of the request that wrote the event. The logs only go to the console; nothing collects or searches them.
 - The test suite now has 504 tests. Two full runs on the author's PC took about 15 minutes. The times in the notes of earlier phases are from their own time.
+- Phase 35 adds a live stream of events for admins, `GET /telemetry/events`, with Server-Sent Events. It is ordinary HTTP and uses Spring's `SseEmitter`, so there is no new dependency.
+- `TelemetryListener` reads a temporary queue of its own on the events exchange (exclusive, deleted when the app disconnects), one for each app instance, so every instance gets every event and the consumer's work queue is not touched. It reads only headers. `allocata.telemetry.listener-enabled` turns it off, as the tests do. Running two instances at once was not tried.
+- A message has `type`, `event_id`, `time` and `correlation_id`, and nothing else. `time` is when the app received the event, not when it happened, because the queue message carries no event time. The correlation id is kept so an event can be found in the logs; a caller chooses it, so it can contain any text that passes the safe-id rule, a name without spaces too.
+- `TelemetryConnections` allows 100 open streams per instance (`max-connections`), sends a comment every 15 seconds (`heartbeat`) to find clients that are gone, and ends a stream after 30 minutes (`connection-time`). One stream too many gets 429 `RATE_LIMITED`. For that, `GlobalExceptionHandler` now sets the content type of every error to JSON, also for a caller that asked for `text/event-stream`.
+- Known gaps of Phase 35: there is no replay; the 100 streams are shared by all tenants, so one tenant can use them all; events are written to the streams one after another, so a very slow client can delay the others; the heartbeat runs on the same scheduler as the background jobs; a stream stays open after the admin's token expires, until it ends. The timeout test imitates the server instead of waiting, the stream was tested with `MockMvc` and not over a real network connection, and a demo was left out again.
+- The test suite now has 521 tests. The last full run on the author's PC took about 18 minutes.

@@ -122,6 +122,18 @@ request caused. To follow one request, search the log for its `X-Correlation-ID`
 response header. `LOG_FORMAT` changes the layout (`logstash` by default, or `ecs`
 or `gelf`); an empty value gives plain text.
 
+### Live events
+
+An admin can watch the events of their tenant as they happen. Log in as an admin,
+put the token in `TOKEN`, and keep this running:
+
+```bash
+curl -N -H "Authorization: Bearer $TOKEN" http://localhost:8080/telemetry/events
+```
+
+Each event shows its type, id, time and correlation id. Events from before you
+connected are not sent. A stream ends after 30 minutes; run the command again.
+
 ### API documentation
 With the app running, open http://localhost:8080/swagger-ui.html to read and try
 the endpoints. Log in with `POST /auth/login`, then paste the token into
@@ -178,7 +190,7 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 34 (structured logs) is complete. Built and
+**Current phase:** Phase 35 (live events) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database
@@ -210,6 +222,7 @@ tested so far:
 - a daily settlement job: every day that is over, for every tenant, the charges of the day are added up and a platform fee (5 percent by default, a setting) is posted to the ledger as a debit on `TICKET_REVENUE` and a credit on `PLATFORM_FEE`, so the ledger still adds up to zero. A settlement table keeps one row per tenant and day, so a day is settled once even if the job runs twice or in two places at once, and days missed while the app was down are settled by the next run. Today is never settled, and the log shows counts only
 - reconciliation: a check compares the ledger of each tenant with its charges, settlements and paid orders (the ledger adds up to zero, the cash and revenue balances match the charges, each charge and each settlement has exactly its ledger rows, each settlement's sum matches the charges of its day, and each paid order has one charge of its price). It reads in one consistent snapshot and only reports; it never fixes anything. A job runs it every hour and logs each difference as a warning with the tenant id, the check and the amounts, and no personal data. An admin can run it for their own tenant with `GET /ledger/reconciliation`
 - logs as JSON, one object per line, with a correlation id and trace id that follow a request through the outbox and RabbitMQ to the consumer; each scheduled job run has an id of its own
+- a live stream of events for admins (`GET /telemetry/events`, Server-Sent Events), each admin seeing only their own tenant
 - GitHub Actions running the tests on pull requests, and on `main` when `pom.xml` changes
 
 Refunds, a message to the buyer when an order is paid, and a real email or SMS provider are not built yet.
