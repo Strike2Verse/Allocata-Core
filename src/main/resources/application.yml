@@ -101,6 +101,12 @@ allocata:
   telemetry:
     # Turns the reading of events for the live stream on or off.
     listener-enabled: true
+    # The most event streams one instance keeps open. One more gets 429.
+    max-connections: 100
+    # How often a comment line is sent on every stream, to find the ones whose client is gone.
+    heartbeat: 15s
+    # A stream is closed after this long. The client can connect again.
+    connection-time: 30m
   rate-limit:
     # Requests one IP address may make in the window, and login attempts, which have a lower limit.
     requests: ${RATE_LIMIT_REQUESTS:100}
