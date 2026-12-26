@@ -34,7 +34,7 @@
 - Phase 32 complete
 - Phase 33 complete
 - Phase 34 complete
-- Next: Phase 35 (live events), plan first
+- Next: Phase 35, step 1 (event bus)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -337,6 +337,15 @@ Today a request gets a correlation id and a trace id, and the log pattern prints
 - [x] The relay sends them: `RabbitOutboxPublisher` adds the ids as message headers next to the event type, tenant id and event id. Test that a published message has the headers, and that a row without ids sends none (`RabbitOutboxPublisherTest`)
 - [x] The consumer restores them: `OutboxEventConsumer` puts the ids from the headers into the logging context while it handles a message and always removes them afterwards, because threads are reused, and it ignores a header that is not a safe id. Check that a retried message keeps its headers, and if it does not, copy them in the retry step. Test the whole path: a request, the outbox, the relay, RabbitMQ and the consumer, where the consumer's log line has the correlation id that the response header gave, and that an unsafe header is ignored (`CorrelationAcrossQueueTest`, `ConsumerRetryTest`)
 - [x] Update this file and the README with what was built and any decisions (Phase 34 built: JSON logs, run ids for scheduled jobs, and the correlation id and trace id carried through the outbox and RabbitMQ to the consumer; 504 tests pass in total; decisions are listed under Decisions)
+
+## Phase 35: Live events (SSE)
+Today the only way to see what the app is doing is to read its logs. Now an admin can open one connection to `GET /telemetry/events` and see the events of their own tenant as they happen, over SSE (Server-Sent Events), one long HTTP response that the server keeps writing to. The events come from RabbitMQ into a small event bus in the app. The stream gets its own temporary queue, so every instance of the app receives a copy and the work queue is not touched. A message on the stream has only the event type, the event id, the time and the correlation id, never a payload, a name, an email or a user id. A caller can choose their own correlation id, so it is shown only if it passes the safe-id rule. There is no replay: events sent while nobody is connected are not shown later, although they are still in the outbox table. The browser's `EventSource` cannot send the `Authorization` header, so the dashboard of Phase 36 will read the stream another way, and the token is never put in the URL.
+- [ ] Event bus: `TelemetryBus` keeps the listeners of each tenant in memory and gives each a `TelemetryEvent`, and a listener that fails does not stop the others. Test that a listener gets only the events of its own tenant and that a removed listener gets nothing (`TelemetryBusTest`)
+- [ ] The endpoint: `TelemetryController` serves `GET /telemetry/events` as `text/event-stream`, for the `ADMIN` role, with the tenant taken from the token. Test that an admin receives an event put on the bus, that a buyer gets 403 and a caller without a token 401, and that another tenant's events do not arrive (`TelemetryEndpointTest`)
+- [ ] Feed the bus from RabbitMQ: `TelemetryListener` reads a temporary queue of its own, bound to the events exchange, and puts each event on the bus. Test that a published event reaches the bus, that the work queue still gets it, and that the message has no payload (`TelemetryFeedTest`)
+- [ ] Healthy connections: a heartbeat, removal of a connection that closed or timed out, and a limit on open connections, with settings in `application.yml`. Test that a closed connection is removed and that one connection too many is refused (`TelemetryConnectionTest`)
+- [ ] The whole path: a real hold request, the outbox, the relay, RabbitMQ and the stream. Test that the admin's stream shows `HOLD_CREATED` with the correlation id of the request (`TelemetryStreamTest`)
+- [ ] Update this file and the README with what was built and any decisions
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
