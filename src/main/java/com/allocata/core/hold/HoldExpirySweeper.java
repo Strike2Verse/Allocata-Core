@@ -10,6 +10,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import com.allocata.core.logging.LogContext;
+
 /**
  * Every few seconds, ends the holds whose time has run out and offers their seats again. Each
  * hold is saved in PostgreSQL first and only then given back in Redis.
@@ -39,10 +41,13 @@ public class HoldExpirySweeper {
 	@Scheduled(fixedDelayString = "${allocata.holds.sweep-delay:5s}",
 			initialDelayString = "${allocata.holds.sweep-delay:5s}")
 	public void sweep() {
-		retryFailedReleases();
-		List<SeatHold> overdue = holds.findByStatusAndExpiresAtBefore(HoldStatus.ACTIVE, Instant.now());
-		for (SeatHold hold : overdue) {
-			expireAndRelease(hold.getId());
+		// Every log line of this run shows the same run id, and so does an event written to the outbox by it.
+		try (LogContext.Run ignored = LogContext.startRun("hold-sweep")) {
+			retryFailedReleases();
+			List<SeatHold> overdue = holds.findByStatusAndExpiresAtBefore(HoldStatus.ACTIVE, Instant.now());
+			for (SeatHold hold : overdue) {
+				expireAndRelease(hold.getId());
+			}
 		}
 	}
 
