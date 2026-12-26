@@ -118,9 +118,16 @@ springdoc:
     enabled: ${API_DOCS_ENABLED:true}
 
 logging:
+  structured:
+    format:
+      # One JSON object per line, with the correlation id and trace id of the request as fields
+      # (they are taken from the logging context). Lines outside a request, like startup, have no ids.
+      # Set LOG_FORMAT to ecs or gelf for another JSON layout. An empty value gives plain text (checked once
+      # by hand with the property, not by a test and not with the environment variable).
+      console: ${LOG_FORMAT:logstash}
   pattern:
-    # Adds the request's correlation id and trace id to every log line,
-    # for example "INFO [3f2a9c1e-... 4bf92f35...]". Lines outside a request, like startup, show "[ ]".
+    # Only used when the format above is empty, that is plain text: adds the correlation id and trace id
+    # to every log line, for example "INFO [3f2a9c1e-... 4bf92f35...]".
     level: "%5p [%X{correlationId:-} %X{traceId:-}]"
 
 management:
