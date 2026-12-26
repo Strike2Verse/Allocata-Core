@@ -57,6 +57,17 @@ public class OutboxEvent {
 	@Column(nullable = false, columnDefinition = "timestamptz")
 	private Instant nextAttemptAt;
 
+	/**
+	 * The correlation id of the request or scheduled run that wrote the event, or null. Saved with the event so
+	 * that the relay and the consumer can log under it, long after the request has ended.
+	 */
+	@Column(updatable = false, columnDefinition = "text")
+	private String correlationId;
+
+	/** The trace id of the request that wrote the event, or null. */
+	@Column(updatable = false, columnDefinition = "text")
+	private String traceId;
+
 	/** For JPA only. */
 	protected OutboxEvent() {
 	}
@@ -71,6 +82,12 @@ public class OutboxEvent {
 		this.attempts = 0;
 		this.createdAt = Instant.now();
 		this.nextAttemptAt = this.createdAt;
+	}
+
+	/** Keeps the ids of the request or run that wrote this event. Either may be null. Call it before saving. */
+	public void keepIds(String correlationId, String traceId) {
+		this.correlationId = correlationId;
+		this.traceId = traceId;
 	}
 
 	/** The event was sent. It will not be claimed again. */
@@ -123,5 +140,13 @@ public class OutboxEvent {
 
 	public Instant getNextAttemptAt() {
 		return nextAttemptAt;
+	}
+
+	public String getCorrelationId() {
+		return correlationId;
+	}
+
+	public String getTraceId() {
+		return traceId;
 	}
 }

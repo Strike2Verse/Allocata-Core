@@ -6,6 +6,7 @@ import java.util.regex.Pattern;
 import org.slf4j.MDC;
 
 import com.allocata.core.api.CorrelationIdFilter;
+import com.allocata.core.api.TraceparentFilter;
 
 /**
  * Puts an id in the logging context for the work of one scheduled run, so that every log line of the run
@@ -26,7 +27,25 @@ public final class LogContext {
 	/** At most 40 letters, digits, dots, dashes or underscores, so the id stays inside what a correlation id may be. */
 	private static final Pattern SAFE_NAME = Pattern.compile("[A-Za-z0-9._-]{1,40}");
 
+	/** A trace id as the traceparent filter makes it: 32 lowercase hex digits. */
+	private static final Pattern TRACE_ID = Pattern.compile("[0-9a-f]{32}");
+
 	private LogContext() {
+	}
+
+	/**
+	 * The correlation id in the logging context now, or null if there is none or it is not a safe id. The id
+	 * of a request or a scheduled run is always safe; the check only keeps an odd value out of a database column.
+	 */
+	public static String correlationId() {
+		String id = MDC.get(CorrelationIdFilter.MDC_KEY);
+		return CorrelationIdFilter.isSafeId(id) ? id : null;
+	}
+
+	/** The trace id in the logging context now, or null if there is none or it is not 32 lowercase hex digits. */
+	public static String traceId() {
+		String id = MDC.get(TraceparentFilter.MDC_KEY);
+		return id != null && TRACE_ID.matcher(id).matches() ? id : null;
 	}
 
 	/**

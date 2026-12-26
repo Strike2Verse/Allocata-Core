@@ -49,6 +49,11 @@ public class CorrelationIdFilter extends OncePerRequestFilter {
 		}
 	}
 
+	/** Whether the text is a correlation id that may be logged and saved: the rule the request filter applies. */
+	public static boolean isSafeId(String candidate) {
+		return candidate != null && SAFE_ID.matcher(candidate).matches();
+	}
+
 	static String safeIdOrNew(String candidate) {
 		if (candidate != null && SAFE_ID.matcher(candidate).matches()) {
 			return candidate;
