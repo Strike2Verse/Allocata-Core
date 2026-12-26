@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import com.allocata.core.logging.LogContext;
 import com.allocata.core.tenant.Tenant;
 import com.allocata.core.tenant.TenantRepository;
 
@@ -38,12 +39,15 @@ public class ReconciliationJob {
 	@Scheduled(fixedDelayString = "${allocata.reconciliation.delay:1h}",
 			initialDelayString = "${allocata.reconciliation.initial-delay:1m}")
 	public void run() {
-		try {
-			checkAll();
-		}
-		catch (RuntimeException e) {
-			// For example the list of tenants could not be read. The next run tries again.
-			log.warn("The reconciliation run failed", e);
+		// Every log line of this run shows the same run id.
+		try (LogContext.Run ignored = LogContext.startRun("reconciliation")) {
+			try {
+				checkAll();
+			}
+			catch (RuntimeException e) {
+				// For example the list of tenants could not be read. The next run tries again.
+				log.warn("The reconciliation run failed", e);
+			}
 		}
 	}
 

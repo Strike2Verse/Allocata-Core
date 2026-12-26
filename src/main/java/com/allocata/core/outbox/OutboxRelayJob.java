@@ -6,6 +6,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import com.allocata.core.logging.LogContext;
+
 /**
  * Every few seconds, sends the events waiting in the outbox. A run keeps taking batches until a
  * batch comes back not full, so a long queue is emptied in one run.
@@ -27,15 +29,18 @@ public class OutboxRelayJob {
 	@Scheduled(fixedDelayString = "${allocata.outbox.relay-delay:5s}",
 			initialDelayString = "${allocata.outbox.relay-delay:5s}")
 	public void run() {
-		try {
-			int sent;
-			do {
-				sent = relay.relayBatch(batchSize);
+		// Every log line of this run shows the same run id.
+		try (LogContext.Run ignored = LogContext.startRun("outbox-relay")) {
+			try {
+				int sent;
+				do {
+					sent = relay.relayBatch(batchSize);
+				}
+				while (sent == batchSize);
 			}
-			while (sent == batchSize);
-		}
-		catch (RuntimeException e) {
-			log.warn("The outbox relay run failed, it will try again", e);
+			catch (RuntimeException e) {
+				log.warn("The outbox relay run failed, it will try again", e);
+			}
 		}
 	}
 }
