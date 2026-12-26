@@ -3,8 +3,9 @@ import { redirect } from 'next/navigation';
 
 import { SESSION_COOKIE } from '../lib/session';
 import { EventList } from './event-list';
+import { SeatCounters } from './seat-counters';
 
-/** The dashboard. The numbers come in the next steps. */
+/** The dashboard. */
 export default async function DashboardPage() {
   if (!(await cookies()).has(SESSION_COOKIE)) {
     redirect('/login');
@@ -16,6 +17,7 @@ export default async function DashboardPage() {
       <form method="post" action="/api/logout">
         <button type="submit">Log out</button>
       </form>
+      <SeatCounters />
       <EventList />
     </main>
   );

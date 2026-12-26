@@ -37,3 +37,8 @@ td {
   border-bottom: 1px solid #ddd;
   overflow-wrap: anywhere;
 }
+
+dd {
+  margin: 0 0 0.75rem;
+  font-size: 2rem;
+}

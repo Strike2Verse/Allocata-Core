@@ -15,6 +15,9 @@ import jakarta.persistence.LockModeType;
 
 public interface SeatHoldRepository extends JpaRepository<SeatHold, UUID> {
 
+	/** For example the number of ACTIVE holds of one tenant. */
+	long countByTenantIdAndStatus(UUID tenantId, HoldStatus status);
+
 	/** With ACTIVE there is at most one result, the database enforces it. */
 	Optional<SeatHold> findBySeatIdAndStatus(UUID seatId, HoldStatus status);
 
