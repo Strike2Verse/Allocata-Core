@@ -35,7 +35,7 @@
 - Phase 33 complete
 - Phase 34 complete
 - Phase 35 complete
-- Next: Phase 36 (dashboard UI), plan first
+- Next: Phase 36, step 1 (project and login)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -347,6 +347,14 @@ Today the only way to see what the app is doing is to read its logs. Now an admi
 - [x] Healthy connections: a heartbeat, removal of a connection that closed or timed out, and a limit on open connections, with settings in `application.yml`. Test that a closed connection is removed and that one connection too many is refused (`TelemetryConnectionTest`)
 - [x] The whole path: a real hold request, the outbox, the relay, RabbitMQ and the stream. Test that the admin's stream shows `HOLD_CREATED` with the correlation id of the request (`TelemetryStreamTest`)
 - [x] Update this file and the README with what was built and any decisions (Phase 35 built: an event bus, `GET /telemetry/events` fed from RabbitMQ, a heartbeat and a connection limit, and a test of the whole path; 521 tests pass in total; decisions are listed under Decisions)
+
+## Phase 36: Dashboard UI
+Today the live stream can only be read with a tool such as `curl`. Now a small web page lets an admin log in and watch the events of their tenant and a few numbers change. It is a Next.js project in a new `ui/` folder, the first frontend of the project. The browser talks only to the Next.js server, and that server calls the app with the admin's token, so the token stays out of the URL and out of page scripts, and the app needs no CORS change. Next.js sends anonymous usage data to its maker unless told not to, so it is turned off, and the page has no analytics or tracking. The versions of Node and Next.js are checked before anything is installed. Only fake data is shown; the `demo` profile already creates fake admins. The counts of the queue and the dead-letter queue are for the whole system, not one tenant: an admin sees only numbers.
+- [ ] The project and login: a Next.js project in `ui/` with telemetry off, its build output and packages ignored by Git, and a login page whose server side calls `POST /auth/login` and keeps the token in an `HttpOnly` cookie. Check that it builds, that a demo admin can log in and that a wrong password is refused
+- [ ] Live event list: the page shows the events of `GET /telemetry/events` through the Next.js server, and connects again when the stream ends. Check that a hold shows up on the page
+- [ ] Seat counters: a new admin endpoint gives the free seats and active holds of the admin's tenant, and the page shows them. Test that the numbers follow a hold and that another tenant's seats are not counted
+- [ ] Queue counts: a new admin endpoint gives the number of messages in the events queue and in the dead-letter queue, and the page shows them. Test that the numbers follow the queues and that a buyer gets 403
+- [ ] Update this file and the README with what was built and any decisions
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
