@@ -98,6 +98,9 @@ allocata:
   queue:
     # Turns the consumer of the events queue on or off.
     consumer-enabled: true
+  chaos:
+    # The longest a fault may stay on. Faults can only be switched on with the chaos profile.
+    max-duration: 5m
   telemetry:
     # Turns the reading of events for the live stream on or off.
     listener-enabled: true

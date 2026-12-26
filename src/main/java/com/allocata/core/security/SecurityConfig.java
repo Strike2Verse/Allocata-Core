@@ -89,6 +89,7 @@ public class SecurityConfig {
 						.permitAll()
 						.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
 						.requestMatchers("/admin/**").hasRole(UserRole.ADMIN.name())
+						.requestMatchers("/chaos/**").hasRole(UserRole.ADMIN.name())
 						.requestMatchers(HttpMethod.POST, "/events/*/holds").hasRole(UserRole.BUYER.name())
 						.requestMatchers(HttpMethod.POST, "/events/*/waitlist").hasRole(UserRole.BUYER.name())
 						.requestMatchers(HttpMethod.GET, "/events/*/waitlist/me").hasRole(UserRole.BUYER.name())
