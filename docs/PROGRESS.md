@@ -36,7 +36,7 @@
 - Phase 34 complete
 - Phase 35 complete
 - Phase 36 complete
-- Next: Phase 37 (chaos backend), plan first
+- Next: Phase 37, step 1 (fault switch)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -356,6 +356,15 @@ Today the live stream can only be read with a tool such as `curl`. Now a small w
 - [x] Seat counters: a new admin endpoint gives the free seats and active holds of the admin's tenant, and the page shows them. Test that the numbers follow a hold and that another tenant's seats are not counted
 - [x] Queue counts: a new admin endpoint gives the number of messages in the events queue and in the dead-letter queue, and the page shows them. Test that the numbers follow the queues and that a buyer gets 403
 - [x] Update this file and the README with what was built and any decisions (Phase 36 built: a Next.js dashboard with admin login, the live event list, seat counters and queue counts, and two admin endpoints; 525 Java tests pass in total; decisions are listed under Decisions)
+
+## Phase 37: Chaos backend
+Today the tests check what happens when one part fails, but nobody can break the running app and watch it recover. Now an admin can switch on a fault, such as a slow or paused consumer, see messages pile up on the dashboard and see them handled when the fault ends. This is called chaos testing. The endpoint exists only when the app is started with the `chaos` profile, so in a normal start it answers 404. Every fault has a time limit and ends by itself. Nothing is deleted and no process is killed: a stopped worker is imitated by stopping it inside the app. A fault affects the whole system, not one tenant, which is acceptable for a test tool that runs on a laptop with fake data. Phase 38 adds the buttons to the dashboard.
+- [ ] The switch: a fault store and `POST /chaos/fault` to start and end a fault, for the `ADMIN` role and only in the `chaos` profile, with a longest allowed time. Test that a buyer gets 403, that the endpoint is not there without the profile, that a too long time is refused and that a fault ends by itself
+- [ ] Slow consumer: a fault adds a delay before the consumer handles an event. Test that the event is still handled, only later, and that there is no delay after the fault ends
+- [ ] Paused workers: a fault stops the outbox relay or the consumer. Test that events wait, in the outbox or in the queue, that none is lost, and that work goes on when the fault ends
+- [ ] Failing notifications: a fault makes the fake notification provider fail. Test that the circuit breaker opens and that messages are sent again after the fault ends
+- [ ] Recovery from start to end: real requests while the consumer is paused, then the fault ends. Test that every event is handled once and nothing is in the dead-letter queue
+- [ ] Update this file and the README with what was built and any decisions
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
