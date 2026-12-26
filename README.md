@@ -159,6 +159,35 @@ password `demo-password`. These accounts exist only with the `demo` profile, so
 never use that profile on a server others can reach. Set `ALLOCATA_API_URL` if
 the app is not on `http://localhost:8080`.
 
+### Chaos testing
+
+Break a part of the app on purpose and watch it recover. It works only when the
+app is started with the `chaos` profile. With the fake demo users:
+
+```bash
+SPRING_PROFILES_ACTIVE=demo,chaos ./mvnw spring-boot:run
+```
+
+Log in as an admin (see [Live events](#live-events) for `TOKEN`), then switch a
+fault on for a number of seconds:
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"fault": "PAUSE_CONSUMER", "seconds": 60}' http://localhost:8080/chaos/fault
+```
+
+| Fault | What happens |
+|---|---|
+| `SLOW_CONSUMER` | Each event waits 2 seconds before it is handled |
+| `PAUSE_RELAY` | Events stay in the outbox |
+| `PAUSE_CONSUMER` | Events wait in the queue |
+| `FAIL_NOTIFICATIONS` | Every notification send fails |
+
+A fault ends by itself, after at most 5 minutes; `"seconds": 0` ends it at once.
+A message that still fails after its retries goes to the dead-letter queue and
+stays there. A fault affects the whole system, so never use the `chaos` profile
+on a server others can reach.
+
 ### API documentation
 With the app running, open http://localhost:8080/swagger-ui.html to read and try
 the endpoints. Log in with `POST /auth/login`, then paste the token into
@@ -215,7 +244,7 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 36 (dashboard) is complete. Built and
+**Current phase:** Phase 37 (chaos backend) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database
@@ -249,6 +278,7 @@ tested so far:
 - logs as JSON, one object per line, with a correlation id and trace id that follow a request through the outbox and RabbitMQ to the consumer; each scheduled job run has an id of its own
 - a live stream of events for admins (`GET /telemetry/events`, Server-Sent Events), each admin seeing only their own tenant
 - a dashboard in `ui/` (Next.js) where an admin logs in and watches live events, free seats, active holds and the queue counts
+- chaos testing: in the `chaos` profile an admin can slow or pause the consumer, pause the relay or make notifications fail for a limited time
 - GitHub Actions running the tests on pull requests, and on `main` when `pom.xml` changes
 
 Refunds, a message to the buyer when an order is paid, and a real email or SMS provider are not built yet.
