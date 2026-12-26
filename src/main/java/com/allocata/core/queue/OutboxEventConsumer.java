@@ -37,8 +37,12 @@ public class OutboxEventConsumer {
 		this.handler = handler;
 	}
 
+	/** The name of the listener, so that it can be found and stopped. */
+	public static final String LISTENER_ID = "outbox-events";
+
 	/** Can be turned off with {@code allocata.queue.consumer-enabled}, which the tests do. */
-	@RabbitListener(queues = RabbitTopologyConfig.QUEUE, autoStartup = "${allocata.queue.consumer-enabled:true}")
+	@RabbitListener(id = LISTENER_ID, queues = RabbitTopologyConfig.QUEUE,
+			autoStartup = "${allocata.queue.consumer-enabled:true}")
 	public void consume(Message message) {
 		// The ids are taken out again when the block ends, also when the handler throws.
 		try (LogContext.Restored ignored = LogContext.restore(

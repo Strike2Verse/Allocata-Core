@@ -7,6 +7,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -27,6 +28,7 @@ import com.allocata.core.hold.SeatHold;
 import com.allocata.core.hold.SeatHoldRepository;
 import com.allocata.core.logging.LogContext;
 import com.allocata.core.outbox.OutboxRelay;
+import com.allocata.core.chaos.FaultStore;
 import com.allocata.core.outbox.OutboxRelayJob;
 import com.allocata.core.reconciliation.ReconciliationJob;
 import com.allocata.core.reconciliation.ReconciliationService;
@@ -183,7 +185,7 @@ class LogContextTest {
 		OutboxRelay relay = mock(OutboxRelay.class);
 		when(relay.relayBatch(100)).thenThrow(new IllegalStateException("test failure"));
 
-		new OutboxRelayJob(relay, 100).run();
+		new OutboxRelayJob(relay, 100, new FaultStore(Duration.ofMinutes(5))).run();
 
 		assertThat(lines.lines).extracting(Line::message).contains("The outbox relay run failed, it will try again");
 		assertOneRunId("outbox-relay-");
