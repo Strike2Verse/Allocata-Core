@@ -7,6 +7,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.allocata.core.logging.LogContext;
+
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -16,6 +18,9 @@ import tools.jackson.databind.json.JsonMapper;
  * Later a relay reads the PENDING rows and sends them.
  *
  * <p>Put ids and times in the payload, never names, emails or other personal data.
+ *
+ * <p>The event also keeps the correlation id and trace id from the logging context, when there are any: the id of
+ * the request or scheduled run that wrote it. They are not part of the payload.
  */
 @Service
 public class OutboxWriter {
@@ -36,6 +41,10 @@ public class OutboxWriter {
 	 */
 	@Transactional(propagation = Propagation.MANDATORY)
 	public OutboxEvent add(UUID tenantId, String eventType, UUID aggregateId, Map<String, ?> payload) {
-		return events.save(new OutboxEvent(tenantId, eventType, aggregateId, json.writeValueAsString(payload)));
+		OutboxEvent event = new OutboxEvent(tenantId, eventType, aggregateId, json.writeValueAsString(payload));
+		// The ids of the request or run that is writing, if any. A value that is not a safe id is left out, so the
+		// database check can never fail a payment or a hold because of a log id.
+		event.keepIds(LogContext.correlationId(), LogContext.traceId());
+		return events.save(event);
 	}
 }
