@@ -83,6 +83,34 @@ class RabbitOutboxPublisherTest {
 	}
 
 	@Test
+	void theIdsSavedWithTheEventAreSentAsHeaders() {
+		OutboxEvent event = new OutboxEvent(UUID.randomUUID(), OutboxEventTypes.HOLD_CREATED, UUID.randomUUID(),
+				"{}");
+		event.keepIds("fake-correlation-1", "0123456789abcdef0123456789abcdef");
+
+		publisher.publish(event);
+
+		Message received = rabbit.receive(RabbitTopologyConfig.QUEUE, 5000);
+		assertThat(received).isNotNull();
+		assertThat(received.getMessageProperties().<String>getHeader("correlation-id"))
+				.isEqualTo("fake-correlation-1");
+		assertThat(received.getMessageProperties().<String>getHeader("trace-id"))
+				.isEqualTo("0123456789abcdef0123456789abcdef");
+	}
+
+	@Test
+	void anEventWithoutIdsSendsNoIdHeaders() {
+		OutboxEvent event = new OutboxEvent(UUID.randomUUID(), OutboxEventTypes.HOLD_CREATED, UUID.randomUUID(),
+				"{}");
+
+		publisher.publish(event);
+
+		Message received = rabbit.receive(RabbitTopologyConfig.QUEUE, 5000);
+		assertThat(received).isNotNull();
+		assertThat(received.getMessageProperties().getHeaders()).doesNotContainKeys("correlation-id", "trace-id");
+	}
+
+	@Test
 	void everyEventTypeGetsItsOwnRoutingKey() {
 		OutboxEvent event = new OutboxEvent(UUID.randomUUID(), OutboxEventTypes.ORDER_CANCELLED, UUID.randomUUID(),
 				"{}");

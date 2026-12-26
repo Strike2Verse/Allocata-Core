@@ -23,6 +23,9 @@ import com.allocata.core.queue.RabbitTopologyConfig;
  * case with a dot, so {@code HOLD_CREATED} becomes {@code hold.created}. The ids go in headers,
  * so a consumer can see what an event is about without opening the body.
  *
+ * <p>The correlation id and trace id saved with the event go in headers too, when it has them. They
+ * are the ids of the request or run that wrote the event, not of the relay run that sends it.
+ *
  * <p>Used unless {@code allocata.outbox.publisher} is set to {@code logging}.
  */
 @Component
@@ -32,6 +35,8 @@ public class RabbitOutboxPublisher implements OutboxPublisher {
 	public static final String EVENT_ID_HEADER = "event-id";
 	public static final String EVENT_TYPE_HEADER = "event-type";
 	public static final String TENANT_ID_HEADER = "tenant-id";
+	public static final String CORRELATION_ID_HEADER = "correlation-id";
+	public static final String TRACE_ID_HEADER = "trace-id";
 
 	private final RabbitTemplate rabbit;
 	private final Duration confirmTimeout;
@@ -68,6 +73,13 @@ public class RabbitOutboxPublisher implements OutboxPublisher {
 		if (event.getId() != null) {
 			properties.setMessageId(event.getId().toString());
 			properties.setHeader(EVENT_ID_HEADER, event.getId().toString());
+		}
+		// An event written outside a request or run has no ids, and then there is no header at all.
+		if (event.getCorrelationId() != null) {
+			properties.setHeader(CORRELATION_ID_HEADER, event.getCorrelationId());
+		}
+		if (event.getTraceId() != null) {
+			properties.setHeader(TRACE_ID_HEADER, event.getTraceId());
 		}
 		return MessageBuilder.withBody(event.getPayload().getBytes(StandardCharsets.UTF_8))
 				.andProperties(properties)
