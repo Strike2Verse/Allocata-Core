@@ -4,12 +4,17 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+
+import com.allocata.core.chaos.FaultStore;
+import com.allocata.core.chaos.FaultType;
 
 /**
  * A provider that sends nothing. It keeps the last {@value #KEEP_LAST} messages in memory so tests
  * can see what would have been sent, and it can be switched to "down" to make every send fail. It
- * is the only provider in the project: no real email or SMS service is ever called.
+ * is the only provider in the project: no real email or SMS service is ever called. Sends also fail while the
+ * {@code FAIL_NOTIFICATIONS} fault is on.
  *
  * <p>Many threads can use it at once.
  */
@@ -23,10 +28,21 @@ public class FakeNotificationProvider implements NotificationProvider {
 	private long totalSent;
 	private long failedSends;
 	private boolean down;
+	/** Null when the provider is made by hand, without faults. */
+	private final FaultStore faults;
+
+	public FakeNotificationProvider() {
+		this.faults = null;
+	}
+
+	@Autowired
+	public FakeNotificationProvider(FaultStore faults) {
+		this.faults = faults;
+	}
 
 	@Override
 	public synchronized void send(Notification notification) {
-		if (down) {
+		if (down || (faults != null && faults.isOn(FaultType.FAIL_NOTIFICATIONS))) {
 			failedSends++;
 			throw new NotificationException("The notification provider is down");
 		}
