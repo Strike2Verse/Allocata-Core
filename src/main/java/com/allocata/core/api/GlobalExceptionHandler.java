@@ -5,6 +5,7 @@ import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -108,6 +109,7 @@ public class GlobalExceptionHandler {
 	private static ResponseEntity<ApiResponse<Void>> respond(ErrorCode code, String message,
 			HttpServletRequest request) {
 		ApiResponse<Void> body = ApiResponse.fail(new ApiError(code.name(), message), RequestIds.traceId(request));
-		return ResponseEntity.status(code.status()).body(body);
+		// An error is always JSON, also for a caller that asked for something else, like the event stream.
+		return ResponseEntity.status(code.status()).contentType(MediaType.APPLICATION_JSON).body(body);
 	}
 }
