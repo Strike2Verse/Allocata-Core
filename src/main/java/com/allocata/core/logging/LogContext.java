@@ -49,6 +49,31 @@ public final class LogContext {
 	}
 
 	/**
+	 * Puts ids that came from outside, such as the headers of a queue message, in the logging context. An id that is
+	 * missing or not safe is left out, so a message cannot fake log lines. Closing the result takes both ids out
+	 * again. Use it on a thread that has no ids of its own, like the thread of a queue consumer.
+	 */
+	public static Restored restore(String correlationId, String traceId) {
+		if (CorrelationIdFilter.isSafeId(correlationId)) {
+			MDC.put(CorrelationIdFilter.MDC_KEY, correlationId);
+		}
+		if (traceId != null && TRACE_ID.matcher(traceId).matches()) {
+			MDC.put(TraceparentFilter.MDC_KEY, traceId);
+		}
+		return () -> {
+			MDC.remove(CorrelationIdFilter.MDC_KEY);
+			MDC.remove(TraceparentFilter.MDC_KEY);
+		};
+	}
+
+	/** Ids put in the logging context by {@link #restore}. Closing it takes them out. */
+	public interface Restored extends AutoCloseable {
+
+		@Override
+		void close();
+	}
+
+	/**
 	 * Starts a run: sets the id {@code <jobName>-<8 hex>}, for example {@code settlement-3f2a9c1e}, in the logging
 	 * context.
 	 *
