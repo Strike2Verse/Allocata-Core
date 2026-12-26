@@ -101,6 +101,8 @@ allocata:
   chaos:
     # The longest a fault may stay on. Faults can only be switched on with the chaos profile.
     max-duration: 5m
+    # How long the consumer waits before each event while the slow consumer fault is on.
+    slow-consumer-delay: 2s
   telemetry:
     # Turns the reading of events for the live stream on or off.
     listener-enabled: true
