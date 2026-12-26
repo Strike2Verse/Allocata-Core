@@ -37,7 +37,7 @@
 - Phase 35 complete
 - Phase 36 complete
 - Phase 37 complete
-- Next: plan Phase 38 (chaos buttons on the dashboard)
+- Next: Phase 38, step 1 (breaker state endpoint)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -366,6 +366,14 @@ Today the tests check what happens when one part fails, but nobody can break the
 - [x] Failing notifications: a fault makes the fake notification provider fail. Test that the circuit breaker opens and that messages are sent again after the fault ends
 - [x] Recovery from start to end: real requests while the consumer is paused, then the fault ends. Test that every event is handled once and nothing is in the dead-letter queue
 - [x] Update this file and the README with what was built and any decisions (Phase 37 built: a fault switch for admins in the `chaos` profile, four faults and a recovery test from start to end; 542 Java tests passed in the last full run on the author's PC, and the recovery test added after it passed in the run on GitHub; decisions are listed under Decisions)
+
+## Phase 38: Chaos panel
+Today a fault can only be switched on with a tool such as `curl`. Now the dashboard gets buttons to break a part of the app, shows which faults are on and for how long, and shows the state of the notification circuit breaker, so an admin can watch the app fail and recover. The browser still talks only to the Next.js server, which adds the admin's token, and a request sent from another site is refused, as at login. Without the `chaos` profile the page says that chaos testing is off. Only fake data is shown. The UI has no automated tests and CI does not build it, so the page steps are checked by hand. Notifications are sent only when a buyer is promoted from a waitlist and the breaker looks at 20 calls, so a demo needs a smaller window to show it opening.
+- [ ] Breaker state endpoint: an admin can read whether the notification breaker is closed, open or half open. Test that it follows the breaker and that a buyer gets 403
+- [ ] Chaos buttons: the page starts and stops each of the four faults. Check that each button works, that the page says so when the `chaos` profile is off and that a request from another site is refused
+- [ ] Active faults: the page shows the faults that are on and the seconds left. Check that a fault disappears when it ends
+- [ ] Breaker state on the page: the page shows the state and asks again every few seconds. Check that it changes while notifications fail and recovers afterwards
+- [ ] Update this file and the README with what was built and any decisions
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
