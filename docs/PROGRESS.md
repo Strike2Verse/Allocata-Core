@@ -36,7 +36,8 @@
 - Phase 34 complete
 - Phase 35 complete
 - Phase 36 complete
-- Next: Phase 37, step 1 (fault switch)
+- Phase 37 complete
+- Next: plan Phase 38 (chaos buttons on the dashboard)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -359,12 +360,12 @@ Today the live stream can only be read with a tool such as `curl`. Now a small w
 
 ## Phase 37: Chaos backend
 Today the tests check what happens when one part fails, but nobody can break the running app and watch it recover. Now an admin can switch on a fault, such as a slow or paused consumer, see messages pile up on the dashboard and see them handled when the fault ends. This is called chaos testing. The endpoint exists only when the app is started with the `chaos` profile, so in a normal start it answers 404. Every fault has a time limit and ends by itself. Nothing is deleted and no process is killed: a stopped worker is imitated by stopping it inside the app. A fault affects the whole system, not one tenant, which is acceptable for a test tool that runs on a laptop with fake data. Phase 38 adds the buttons to the dashboard.
-- [ ] The switch: a fault store and `POST /chaos/fault` to start and end a fault, for the `ADMIN` role and only in the `chaos` profile, with a longest allowed time. Test that a buyer gets 403, that the endpoint is not there without the profile, that a too long time is refused and that a fault ends by itself
-- [ ] Slow consumer: a fault adds a delay before the consumer handles an event. Test that the event is still handled, only later, and that there is no delay after the fault ends
-- [ ] Paused workers: a fault stops the outbox relay or the consumer. Test that events wait, in the outbox or in the queue, that none is lost, and that work goes on when the fault ends
-- [ ] Failing notifications: a fault makes the fake notification provider fail. Test that the circuit breaker opens and that messages are sent again after the fault ends
-- [ ] Recovery from start to end: real requests while the consumer is paused, then the fault ends. Test that every event is handled once and nothing is in the dead-letter queue
-- [ ] Update this file and the README with what was built and any decisions
+- [x] The switch: a fault store and `POST /chaos/fault` to start and end a fault, for the `ADMIN` role and only in the `chaos` profile, with a longest allowed time. Test that a buyer gets 403, that the endpoint is not there without the profile, that a too long time is refused and that a fault ends by itself
+- [x] Slow consumer: a fault adds a delay before the consumer handles an event. Test that the event is still handled, only later, and that there is no delay after the fault ends
+- [x] Paused workers: a fault stops the outbox relay or the consumer. Test that events wait, in the outbox or in the queue, that none is lost, and that work goes on when the fault ends
+- [x] Failing notifications: a fault makes the fake notification provider fail. Test that the circuit breaker opens and that messages are sent again after the fault ends
+- [x] Recovery from start to end: real requests while the consumer is paused, then the fault ends. Test that every event is handled once and nothing is in the dead-letter queue
+- [x] Update this file and the README with what was built and any decisions (Phase 37 built: a fault switch for admins in the `chaos` profile, four faults and a recovery test from start to end; 542 Java tests passed in the last full run on the author's PC, and the recovery test added after it passed in the run on GitHub; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -917,3 +918,9 @@ Today the tests check what happens when one part fails, but nobody can break the
 - `GET /admin/seat-counts` counts the `AVAILABLE` seats of events on sale and the `ACTIVE` holds of the admin's tenant. `GET /admin/queue-counts` counts the messages in the events queue and the dead-letter queue of the whole system, without the ones a consumer is working on. The page asks every 5 and every 10 seconds.
 - Known gaps of Phase 36: the UI has no automated tests and CI does not build it; it was checked by hand in a browser and with requests to the running app, and connecting again after a stream ends was not tried. Every call comes from the Next.js server, so all users of the dashboard share one rate limit of the app (100 requests and 10 logins a minute), and one open tab uses about 18 requests a minute. Logging out removes the cookie but the token stays valid until it expires. The dashboard is not part of Docker Compose.
 - The Java test suite now has 525 tests. The last full run on the author's PC took 23 minutes, so the time limit of the CI job was raised from 20 to 25 minutes.
+- `POST /chaos/fault` takes a fault (`SLOW_CONSUMER`, `PAUSE_RELAY`, `PAUSE_CONSUMER` or `FAIL_NOTIFICATIONS`) and the seconds it lasts; 0 switches it off. A fault lasts at most 5 minutes (`allocata.chaos.max-duration`). It is kept in memory, so a restart ends it and each instance has its own.
+- The slow consumer waits 2 seconds before each event (`allocata.chaos.slow-consumer-delay`), before the database transaction starts, so no connection is held while it waits.
+- A paused consumer is stopped inside the app, not killed. It finishes the message in hand and returns the ones it had fetched to the queue. The app looks for the fault every second.
+- Failing notifications: sending works again after the fault ends, but a failed message is retried for only about 15 seconds and then goes to the dead-letter queue. Nothing sends it again from there.
+- Known gaps of Phase 37: the recovery test covers the paused consumer only; the other faults are tested one at a time. The faults have no buttons yet (Phase 38). After the recovery test, Java took more than 30 seconds to stop and Maven forced it, because the database pool was closing while its test container was already gone.
+- The CI time limit was raised from 25 to 30 minutes. Full test runs on the author's PC took between 18 and 26 minutes, so for test-only and small changes only the new tests may be run locally, and GitHub runs the full suite.
