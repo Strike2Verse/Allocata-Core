@@ -10,7 +10,6 @@ taken. No request failed. But p95 of the hold requests was **1.56 s**, and the r
 ## What was run
 | Item | Value |
 |------|-------|
-| Date | 2026-12-18 |
 | Machine | One laptop, 2 CPU cores (4 threads), about 8 GB memory |
 | What ran on it | The app, PostgreSQL, PgBouncer, Redis, RabbitMQ and k6 (in Docker), all at the same time |
 | App | `./mvnw spring-boot:run` with the `bench` profile |
@@ -71,7 +70,6 @@ same as the first run: same laptop, empty database, rate limits raised, one run.
 ## The two runs side by side
 | | Run 1: pool 5 | Run 2: pool 20 |
 |---|---|---|
-| Date | 2026-12-18 | 2026-12-18 |
 | Holds made (201) | 5 | 5 |
 | Seat taken (422) | 995 | 995 |
 | Other answers | 0 | 0 |
