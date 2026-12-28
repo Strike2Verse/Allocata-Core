@@ -38,7 +38,7 @@
 - Phase 36 complete
 - Phase 37 complete
 - Phase 38 complete
-- Next: plan Phase 39 (database change without downtime)
+- Next: Phase 39, step 1 (expand)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -375,6 +375,15 @@ Today a fault can only be switched on with a tool such as `curl`. Now the dashbo
 - [x] Active faults: the page shows the faults that are on and the seconds left. Check that a fault disappears when it ends
 - [x] Breaker state on the page: the page shows the state and asks again every few seconds. Check that it changes while notifications fail and recovers afterwards
 - [x] Update this file and the README with what was built and any decisions (Phase 38 built: a breaker state endpoint, and on the dashboard the chaos buttons, the faults that are on and the breaker state; the Java tests passed in the runs on GitHub; decisions are listed under Decisions)
+
+## Phase 39: Zero-downtime expand/contract migration
+Renaming a column in one go breaks the version of the app that is still running during an update. Expand and contract makes the change in small steps, so that each version of the app works with the database next to the version just before it. The example is renaming the column `events.venue` to `venue_name`. The API keeps the field `venue`, so users of the app see no change. Each step is its own PR; on a real system each would be its own release. Everything runs on one laptop, so this shows the pattern and does not prove a release without downtime. The last step deletes the old column after its values are copied; on real data that needs a backup.
+- [ ] Expand: add the column `venue_name`, empty allowed. The app writes both columns and reads `venue`. Test that an event written the old way still works
+- [ ] Backfill: copy `venue` into `venue_name` for the rows that have no value. Test that old rows are filled
+- [ ] Switch reads: the app reads `venue_name` and still writes both. Test that events are read from the new column
+- [ ] Stop old writes: `venue` may be empty and `venue_name` is required. The app writes only `venue_name`. Test that new events work and that the version before still can
+- [ ] Contract: drop the column `venue`. Test that events can be created and read
+- [ ] Update this file and the README with the pattern, what was built and any decisions
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
