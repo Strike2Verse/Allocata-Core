@@ -32,7 +32,39 @@ checkout. Unpaid seats are released to the next buyer on the waitlist.
 > removed if they stop adding value.
 
 ## Architecture
-_(diagram coming soon)_
+
+```mermaid
+flowchart LR
+    buyer([Buyer]) -->|hold a seat| api
+    admin([Admin]) --> ui[Dashboard<br/>Next.js]
+    ui --> api
+
+    subgraph app [Spring Boot app]
+        api[API]
+        relay[Outbox relay]
+        consumer[Consumer]
+    end
+
+    api -->|1. claim the seat| redis[(Redis)]
+    api -->|2. save the hold and its event| pg[(PostgreSQL<br/>through PgBouncer)]
+    relay -->|3. read waiting events| pg
+    relay -->|4. publish| mq[[RabbitMQ]]
+    mq -->|5. deliver| consumer
+    consumer -->|promote the waitlist| pg
+    consumer -->|behind a circuit breaker| provider[Fake notification provider]
+    mq -.->|failed 5 times| dlq[[Dead-letter queue]]
+```
+
+**What happens when a buyer holds a seat:**
+1. Redis decides in one step who gets the seat. A buyer who loses stops here.
+2. PostgreSQL saves the hold and a `HOLD_CREATED` event in one transaction.
+3. The outbox relay finds the waiting event.
+4. It publishes the event to RabbitMQ.
+5. The consumer reads it. When a hold ends, the consumer gives the seat to the
+   next buyer on the waitlist, who then gets a (fake) message.
+
+Redis also keeps the rate limits and the idempotency keys of holds. The admin's
+live event stream is fed from RabbitMQ too.
 
 The main choices, with the other options and what each one costs:
 - [Claim seats with a Redis Lua script](docs/adr/0001-seat-claims-in-redis.md)
