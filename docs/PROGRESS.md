@@ -38,7 +38,8 @@
 - Phase 36 complete
 - Phase 37 complete
 - Phase 38 complete
-- Next: Phase 39, step 1 (expand)
+- Phase 39 complete
+- Next: plan Phase 40
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -378,12 +379,12 @@ Today a fault can only be switched on with a tool such as `curl`. Now the dashbo
 
 ## Phase 39: Zero-downtime expand/contract migration
 Renaming a column in one go breaks the version of the app that is still running during an update. Expand and contract makes the change in small steps, so that each version of the app works with the database next to the version just before it. The example is renaming the column `events.venue` to `venue_name`. The API keeps the field `venue`, so users of the app see no change. Each step is its own PR; on a real system each would be its own release. Everything runs on one laptop, so this shows the pattern and does not prove a release without downtime. The last step deletes the old column after its values are copied; on real data that needs a backup.
-- [ ] Expand: add the column `venue_name`, empty allowed. The app writes both columns and reads `venue`. Test that an event written the old way still works
-- [ ] Backfill: copy `venue` into `venue_name` for the rows that have no value. Test that old rows are filled
-- [ ] Switch reads: the app reads `venue_name` and still writes both. Test that events are read from the new column
-- [ ] Stop old writes: `venue` may be empty and `venue_name` is required. The app writes only `venue_name`. Test that new events work and that the version before still can
-- [ ] Contract: drop the column `venue`. Test that events can be created and read
-- [ ] Update this file and the README with the pattern, what was built and any decisions
+- [x] Expand: add the column `venue_name`, empty allowed. The app writes both columns and reads `venue`. Test that an event written the old way still works
+- [x] Backfill: copy `venue` into `venue_name` for the rows that have no value. Test that old rows are filled
+- [x] Switch reads: the app reads `venue_name` and still writes both. Test that events are read from the new column
+- [x] Stop old writes: `venue` may be empty and `venue_name` is required. The app writes only `venue_name`. Test that new events work and that the version before still can
+- [x] Contract: drop the column `venue`. Test that events can be created and read
+- [x] Update this file and the README with the pattern, what was built and any decisions (Phase 39 built: `events.venue` renamed to `venue_name` with the migrations `V26` to `V29`, the app changed in between; 548 Java tests passed in the last full run on the author's PC; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -946,3 +947,7 @@ Renaming a column in one go breaks the version of the app that is still running 
 - The page starts a fault for 60 seconds. It asks which faults are on every 5 seconds and after each click, and asks for the breaker state every 5 seconds. One open tab sends about 40 requests a minute, of the 100 the app allows.
 - To see the breaker open in a demo, the app was started with `ALLOCATA_BREAKER_WINDOWSIZE=2`, so 2 calls fill the window instead of 20.
 - Checked for Phase 38: the four faults start and stop through `/api/chaos`; a request from another site got 403 and one without login 401; without the `chaos` profile the page said chaos testing is off; the breaker was seen open and then closed. Known gaps: the UI still has no automated tests and CI does not build it; not every button was clicked in a browser; the countdown of the seconds left and the "half open" state were not seen.
+- A column is renamed by expand and contract, one release for each step: add the new column, empty allowed, and write both (`V26`); copy the old values (`V27`); read the new column; stop writing the old one, which now may be empty, and require the new one (`V28`); drop the old column (`V29`). Each version of the app works with the database next to the version just before it, not with older ones.
+- The step that stops the old writes is extra to the master plan: without it the version that stops writing could not add events, because the old column did not allow empty values.
+- The backfill is one `UPDATE`, which is enough for a small table. A large table would be filled in batches.
+- Known gaps of Phase 39: this shows the pattern and does not prove a release without downtime. Two versions of the app were never run at the same time; the tests imitate the version before with SQL. Dropping the column cannot be undone without a backup.

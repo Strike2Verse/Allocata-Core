@@ -250,7 +250,7 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 38 (chaos panel) is complete. Built and
+**Current phase:** Phase 39 (database change in small steps) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database
@@ -285,6 +285,7 @@ tested so far:
 - a live stream of events for admins (`GET /telemetry/events`, Server-Sent Events), each admin seeing only their own tenant
 - a dashboard in `ui/` (Next.js) where an admin logs in and watches live events, free seats, active holds, the queue counts and the notification breaker, and can switch faults on and off
 - chaos testing: in the `chaos` profile an admin can slow or pause the consumer, pause the relay or make notifications fail for a limited time
+- a column rename done by expand and contract (`events.venue` to `venue_name`, migrations `V26` to `V29`): add the new column, copy the values, move the reads, then the writes, and drop the old column, so each version of the app works next to the one before it. It shows the pattern; a release without downtime was not tried
 - GitHub Actions running the tests on pull requests, and on `main` when `pom.xml` changes
 
 Refunds, a message to the buyer when an order is paid, and a real email or SMS provider are not built yet.
