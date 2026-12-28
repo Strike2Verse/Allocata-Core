@@ -10,7 +10,6 @@ taken. No request failed. But p95 of the hold requests was **1.56 s**, and the r
 ## What was run
 | Item | Value |
 |------|-------|
-| Date | 2026-12-18 |
 | Machine | One laptop, 2 CPU cores (4 threads), about 8 GB memory |
 | What ran on it | The app, PostgreSQL, PgBouncer, Redis, RabbitMQ and k6 (in Docker), all at the same time |
 | App | `./mvnw spring-boot:run` with the `bench` profile |
@@ -71,7 +70,6 @@ same as the first run: same laptop, empty database, rate limits raised, one run.
 ## The two runs side by side
 | | Run 1: pool 5 | Run 2: pool 20 |
 |---|---|---|
-| Date | 2026-12-18 | 2026-12-18 |
 | Holds made (201) | 5 | 5 |
 | Seat taken (422) | 995 | 995 |
 | Other answers | 0 | 0 |
@@ -190,3 +188,57 @@ empty database and the rate limits raised, one run.
   runs the app, four services and k6 together, so the CPU may be the limit now.
 - This was the last tuning try planned for this phase. The best result is run 4, and the rule is not
   reached on this machine.
+
+---
+
+# Final run: the whole stack, Phase 42
+
+The same test after Phases 21 to 39 were built (login, ledger, outbox, waitlist, structured logs, live events,
+chaos faults and more). The chaos faults were off, because the `chaos` profile was not used.
+
+## What was run
+| Item | Value |
+|------|-------|
+| Code | `main` at `4f0acc0` |
+| Machine | The same as the earlier runs: 2 CPU cores (4 threads), about 8 GB memory |
+| App | `./mvnw spring-boot:run` with the `bench` profile, Java 21, pool of 20 (the default) |
+| Rate limits | `RATE_LIMIT_REQUESTS` and `RATE_LIMIT_LOGIN_REQUESTS` set to 100000 |
+| Database | Empty at the start (`docker compose down -v`, then `up -d`) |
+| k6 | `grafana/k6` Docker image, version 2.4.0 |
+| Runs | One. This is a single measurement, not an average |
+
+## Result
+| Rule | Result | Measured |
+|------|--------|----------|
+| exactly 5 answers are 201 | passed | 5 |
+| exactly 995 answers are `SEATS_SOLD_OUT` (422) | passed | 995 |
+| no other answer | passed | 0 |
+| seat list shows 5 seats HELD after the run | passed | 5 |
+| every answer body has the expected shape | passed | 1000 of 1000 checks |
+| hold requests failed under 1% | passed | 0.00% (0 of 1000) |
+| p95 of hold requests under 150 ms | **failed** | **286.86 ms** |
+
+## Next to the best earlier run
+| Hold time | Run 4 | This run |
+|---|---|---|
+| p95 | 377.87 ms | 286.86 ms |
+| p90 | 338.66 ms | 238.67 ms |
+| average | 196.24 ms | 144.75 ms |
+| median | 159.76 ms | 126.29 ms |
+| slowest | 786.32 ms | 595.87 ms |
+
+The time for the 1000 requests alone was not recorded this time.
+
+## Checked directly after the run
+| Check | Result |
+|-------|--------|
+| `seat_holds` in PostgreSQL | 5 rows, all `ACTIVE` |
+| `seats` in PostgreSQL | 5 rows, all `HELD` |
+| `free_seats` key in Redis | none |
+| App log | no errors or warnings |
+
+## What this means
+- The answers stayed correct on the whole stack: exactly 5 holds and 995 refusals.
+- **The p95 rule is still failed**: 286.86 ms against 150 ms.
+- The times are lower than in run 4, but this is one run and we do not know why. The code, the k6 version and
+  the load on the machine may all differ, so we do not say that a change made it faster.
