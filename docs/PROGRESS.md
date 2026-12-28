@@ -6,7 +6,7 @@
 | 1 to 39 | Complete |
 | 40 and 41 | Skipped (see below) |
 | 42 and 43 | Complete |
-| 44 | README complete. Next: tag `v1.0.0` |
+| 44 | Complete, tagged `v1.0.0` |
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -380,7 +380,7 @@ The README is what a visitor reads first. It has a long status list and no diagr
 - [x] API examples: log in, hold a seat, check out and pay
 - [x] The speed test result, including the missed target, and what to improve next
 - [x] Shorten the status list, fix the opening text and tick this list
-- [ ] Tag `v1.0.0`
+- [x] Tag `v1.0.0`
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
