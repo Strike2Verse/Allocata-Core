@@ -296,14 +296,6 @@ and `RATE_LIMIT_WINDOW_SECONDS` in `.env`. The app counts the address it is
 connected to, so behind a proxy every caller would look the same until the app
 is set up to read the real address.
 
-### Speed test
-`bench/contention-burst.js` sends 1000 hold requests from 1000 fake buyers for 5 seats at the same
-moment, with k6 from its Docker image. It needs an empty database, the app started with the `bench`
-profile and the rate limits raised. The steps are in [bench/README.md](bench/README.md), and the
-measured results, including the target that was missed, are in
-[docs/benchmarks/contention-burst.md](docs/benchmarks/contention-burst.md). The app may use 20
-database connections at the same time; change it with `DB_POOL_SIZE` in `.env`.
-
 ### Stop and clean up
 ```sh
 docker compose stop      # pause, keep containers and data
@@ -312,6 +304,34 @@ docker compose down -v   # remove containers and all data
 ```
 To remove the downloaded images as well, use
 `docker compose down -v --rmi all`.
+
+## Speed test results
+1000 fake buyers ask for 5 seats at the same moment
+([`bench/contention-burst.js`](bench/contention-burst.js), run with k6).
+
+| Rule | Result |
+|---|---|
+| Exactly 5 buyers get a seat, 995 are told it is taken | passed |
+| No request fails | passed |
+| 95 of 100 hold requests answer in under 150 ms (p95) | **missed: 286.86 ms** |
+
+This is the last run, a single one, on a laptop with 2 CPU cores that ran the
+app, its services and k6 at the same time. The first run measured 1.56 s. A
+larger database pool made a clear difference; why the target is still missed has
+not been found. All runs are in
+[the results file](docs/benchmarks/contention-burst.md), and
+[bench/README.md](bench/README.md) says how to run the test.
+
+## What I would improve next
+- **Speed:** find out where the time goes, with the load sent from another
+  machine and more than one run.
+- **Refunds:** the ledger can reverse a payment, but there is no refund endpoint.
+- **Failed messages:** add a way to send dead letters and failed outbox events
+  again.
+- **Old data:** delete sent outbox events after a while.
+- **Dashboard:** add automated tests and build it in CI.
+- **Slow tests:** the full run takes about 20 to 30 minutes; share the containers
+  between test classes.
 
 ## Status
 Under active development, built step by step in phases.
