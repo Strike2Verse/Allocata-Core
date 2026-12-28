@@ -42,7 +42,7 @@
 - Phase 40 skipped (see below)
 - Phase 41 skipped (see below)
 - Phase 42 complete
-- Next: plan Phase 43
+- Next: Phase 43 (decision records)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -399,6 +399,15 @@ Skipped on purpose. The phase asked for a build and test workflow with container
 The speed test was last run before much of the app was built, so its numbers may no longer be true. Run it again on the whole stack and write down what comes out, whether it is better or worse. The rule that must hold is correctness: 1000 buyers go for 5 seats and exactly 5 get one. The speed target (hold p95 under 150 ms) was not reached before and may not be now. The test needs an empty database, so the local fake data is deleted first.
 - [x] Run the speed test: empty database, the app with the `bench` profile, k6 with 1000 buyers and 5 seats, then check the database and Redis
 - [x] Write the results in `docs/benchmarks` and the README, with the machine and the date, and tick this list (Phase 42 done: exactly 5 of 1000 buyers got a seat; hold p95 was 286.86 ms, so the 150 ms target is still not reached)
+
+## Phase 43: Architecture decision records
+The decisions are listed in this file, but not what else could have been chosen or what each choice costs. Write one short record for each of the main choices in `docs/adr/`: the problem, the choice, the other options, and the cost. A record says only what the project really does, and says so where another option was not tried. All five are written in one PR.
+- [ ] Seat claims with a Redis Lua script instead of database advisory locks
+- [ ] A transactional outbox instead of change data capture
+- [ ] A double-entry ledger
+- [ ] RabbitMQ as the message broker
+- [ ] A hand-written circuit breaker, and how it closes again
+- [ ] Link the records from the README and tick this list
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
