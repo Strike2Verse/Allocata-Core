@@ -213,6 +213,53 @@ A message that still fails after its retries goes to the dead-letter queue and
 stays there. A fault affects the whole system, so never use the `chaos` profile
 on a server others can reach.
 
+### API examples
+One buyer gets a seat and pays for it. Start the app with the `demo` profile
+first. The commands are for bash (on Windows use Git Bash). Copy each id from the
+answer before it; all your data is in the `data` field.
+
+**1. Log in** and copy `access_token`:
+```bash
+curl -X POST http://localhost:8080/auth/login -H "Content-Type: application/json" \
+  -d '{"email": "arena-buyer1@example.com", "password": "demo-password"}'
+TOKEN=paste_the_access_token
+```
+
+**2. Find a seat.** Copy the `id` of the event, then the `id` of an `AVAILABLE` seat:
+```bash
+curl http://localhost:8080/events -H "Authorization: Bearer $TOKEN"
+EVENT_ID=paste_the_event_id
+curl http://localhost:8080/events/$EVENT_ID/seats -H "Authorization: Bearer $TOKEN"
+SEAT_ID=paste_the_seat_id
+```
+
+**3. Hold the seat** for 10 minutes (201):
+```bash
+curl -X POST http://localhost:8080/events/$EVENT_ID/holds \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: example-hold-1" \
+  -H "Content-Type: application/json" -d "{\"seat_id\": \"$SEAT_ID\"}"
+HOLD_ID=paste_the_hold_id
+```
+
+**4. Check out** (201). The order is `PENDING`:
+```bash
+curl -X POST http://localhost:8080/orders \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: example-order-1" \
+  -H "Content-Type: application/json" -d "{\"hold_id\": \"$HOLD_ID\"}"
+ORDER_ID=paste_the_order_id
+```
+
+**5. Pay** (201). The payment is pretend:
+```bash
+curl -X POST http://localhost:8080/ledger/charges \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: example-charge-1" \
+  -H "Content-Type: application/json" -d "{\"order_id\": \"$ORDER_ID\"}"
+```
+
+Run step 5 again: you get the same charge with status 200, and no second payment.
+A buyer can hold one seat per event, also after paying, so to start over use
+another demo buyer (`arena-buyer2`) and new `Idempotency-Key` values.
+
 ### API documentation
 With the app running, open http://localhost:8080/swagger-ui.html to read and try
 the endpoints. Log in with `POST /auth/login`, then paste the token into
