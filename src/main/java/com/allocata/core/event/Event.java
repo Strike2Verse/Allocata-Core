@@ -33,7 +33,7 @@ public class Event {
 	private String venue;
 
 	/**
-	 * The new name of the venue column. While the rename is going on, both are written and {@link #venue} is read.
+	 * The new name of the venue column. While the rename is going on, both are written and this one is read.
 	 */
 	@Column(columnDefinition = "text")
 	private String venueName;
@@ -91,7 +91,7 @@ public class Event {
 	}
 
 	public String getVenue() {
-		return venue;
+		return venueName;
 	}
 
 	public Instant getStartsAt() {

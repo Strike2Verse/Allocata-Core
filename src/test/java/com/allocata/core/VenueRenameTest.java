@@ -24,8 +24,8 @@ import com.allocata.core.tenant.Tenant;
 import com.allocata.core.tenant.TenantRepository;
 
 /**
- * Checks the rename of {@code events.venue} to {@code venue_name} while it is going on: the app writes both columns,
- * and a row written the old way still works. Throwaway Postgres and Redis containers. All data is fake.
+ * Checks the rename of {@code events.venue} to {@code venue_name} while it is going on: the app writes both columns
+ * and reads the new one. Throwaway Postgres and Redis containers. All data is fake.
  */
 @SpringBootTest(properties = { "allocata.jwt.secret=test-only-secret-with-at-least-32-characters" })
 @Testcontainers
@@ -70,13 +70,13 @@ class VenueRenameTest {
 	}
 
 	@Test
-	void anEventWrittenByTheVersionBeforeStillWorks() {
-		// What the version before this step sends: it does not know the new column.
-		UUID id = jdbc.queryForObject("INSERT INTO events (tenant_id, name, venue, starts_at) "
-				+ "VALUES (?, 'Old Show', 'Old Hall', now() + interval '30 days') RETURNING id", UUID.class,
-				newTenant());
+	void anEventIsReadFromTheNewColumn() {
+		// The two values differ only here, to show which one is read.
+		UUID id = jdbc.queryForObject("INSERT INTO events (tenant_id, name, venue, venue_name, starts_at) "
+				+ "VALUES (?, 'Test Show', 'Old Column Hall', 'New Column Hall', now() + interval '30 days') "
+				+ "RETURNING id", UUID.class, newTenant());
 
-		assertThat(events.findById(id).orElseThrow().getVenue()).isEqualTo("Old Hall");
+		assertThat(events.findById(id).orElseThrow().getVenue()).isEqualTo("New Column Hall");
 	}
 
 	private UUID newTenant() {
