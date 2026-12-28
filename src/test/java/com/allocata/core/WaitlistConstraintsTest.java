@@ -136,7 +136,7 @@ class WaitlistConstraintsTest {
 
 	private static UUID insertEvent(UUID tenantId) throws SQLException {
 		return insertReturningId(
-				"INSERT INTO events (tenant_id, name, venue, starts_at, status) "
+				"INSERT INTO events (tenant_id, name, venue_name, starts_at, status) "
 						+ "VALUES (?, 'Test Show', 'Test Hall', now() + interval '30 days', 'ON_SALE') RETURNING id",
 				tenantId);
 	}

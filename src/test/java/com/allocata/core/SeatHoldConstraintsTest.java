@@ -99,7 +99,7 @@ class SeatHoldConstraintsTest {
 				"INSERT INTO users (tenant_id, email, role) VALUES (?, 'buyer@example.com', 'BUYER') RETURNING id",
 				tenantId);
 		UUID eventId = insertReturningId(
-				"INSERT INTO events (tenant_id, name, venue, starts_at, status) "
+				"INSERT INTO events (tenant_id, name, venue_name, starts_at, status) "
 						+ "VALUES (?, 'Test Show', 'Test Hall', now() + interval '30 days', 'DRAFT') RETURNING id",
 				tenantId);
 		UUID seatId = insertReturningId(
