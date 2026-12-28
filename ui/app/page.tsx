@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 import { SESSION_COOKIE } from '../lib/session';
+import { BreakerStatus } from './breaker-state';
 import { ChaosButtons } from './chaos-buttons';
 import { EventList } from './event-list';
 import { QueueCounters } from './queue-counters';
@@ -21,6 +22,7 @@ export default async function DashboardPage() {
       </form>
       <SeatCounters />
       <QueueCounters />
+      <BreakerStatus />
       <ChaosButtons />
       <EventList />
     </main>
