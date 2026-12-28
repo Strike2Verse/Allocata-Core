@@ -76,43 +76,46 @@ The main choices, with the other options and what each one costs:
 ## Tech Stack
 Java 21 · Spring Boot · PostgreSQL 16 · Redis 7 · RabbitMQ · PgBouncer · Docker Compose
 
-## Getting Started
+## Quick start
+You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) (or
+Docker Engine with Compose v2), [Git](https://git-scm.com/) and
+[Java 21](https://adoptium.net/). Maven is included.
 
-### Prerequisites
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/)
-  (or Docker Engine with Compose v2)
-- [Git](https://git-scm.com/)
-- [Java 21](https://adoptium.net/) (the app is built with the included
-  Maven wrapper, so Maven itself is not needed)
-
-### 1. Configure
+**1. Get the code and make your settings file**
 ```sh
 git clone https://github.com/Strike2Verse/Allocata-Core.git
 cd Allocata-Core
 cp .env.example .env
 ```
-Replace every `change_me` in `.env` with your own value: a password, or for
-`JWT_SECRET` a random string of at least 32 characters (the app does not start
-with a shorter one). `.env` is ignored by Git and must never be committed.
+In `.env`, replace every `change_me` with your own value. `JWT_SECRET` needs at
+least 32 random characters. Git ignores `.env`; never commit it.
 
-PostgreSQL and RabbitMQ create their users from `.env` on first start only.
-To change a password later, reset the data with `docker compose down -v`.
-
-### 2. Start the stack
+**2. Start the database, cache and queue**
 ```sh
 docker compose up -d
 docker compose ps
 ```
-After about 30 seconds every service shows `(healthy)`. PgBouncer waits
-until PostgreSQL is healthy before it starts.
+Wait until every service shows `(healthy)`, about 30 seconds.
 
-Quick checks:
+**3. Start the app with fake demo users**
 ```sh
-docker exec -it allocata-pgbouncer psql -h localhost -p 6432 -U allocata -d allocata -c "select version();"
-docker exec -it allocata-redis redis-cli ping
+./mvnw spring-boot:run "-Dspring-boot.run.profiles=demo"
 ```
-The first asks for the PostgreSQL password from `.env` and prints the
-version. The second prints `PONG`.
+On Windows use `.\mvnw` instead of `./mvnw`. The database tables are created on
+the first start.
+
+**4. Try it**
+
+| Page | Address |
+|---|---|
+| Health check, should say `UP` | http://localhost:8080/actuator/health |
+| API documentation | http://localhost:8080/swagger-ui.html |
+
+Log in as `arena-admin@example.com` or `arena-buyer1@example.com` with the
+password `demo-password`. These accounts exist only with the `demo` profile, so
+never use that profile on a server others can reach.
+
+Stop the app with `Ctrl+C`. To use another port, set `SERVER_PORT` in `.env`.
 
 ### Local services
 | Service | Port | Use |
@@ -127,31 +130,8 @@ All ports are bound to 127.0.0.1, so the services are reachable only from
 this machine. To open one to other devices, remove the `127.0.0.1:` prefix
 from its port in `docker-compose.yml`.
 
-### 3. Run the app
-With the stack healthy, start the app from the project folder:
-```sh
-./mvnw spring-boot:run
-```
-On Windows PowerShell use `.\mvnw spring-boot:run`.
-
-The app reads its settings from `.env`, so no extra setup is needed. On
-first start Flyway creates its history table and applies the migrations in
-`src/main/resources/db/migration`. The app uses PgBouncer for normal
-queries, and Flyway connects straight to PostgreSQL.
-
-Check that it works by opening http://localhost:8080/actuator/health. The
-`status` should be `UP`, which means the database, Redis and RabbitMQ are all
-reachable. No details are shown, because the page needs no login. To use
-another port, set `SERVER_PORT` in `.env`.
-
-To see what Flyway applied:
-```sh
-docker exec -it allocata-postgres psql -U allocata -d allocata -c "select version, description, success from flyway_schema_history;"
-```
-Use your own values if you changed `POSTGRES_USER` or `POSTGRES_DB` in
-`.env`.
-
-Stop the app with `Ctrl+C`.
+PostgreSQL and RabbitMQ create their users from `.env` on first start only.
+To change a password later, reset the data with `docker compose down -v`.
 
 ### Logs
 
@@ -277,7 +257,7 @@ measured results, including the target that was missed, are in
 [docs/benchmarks/contention-burst.md](docs/benchmarks/contention-burst.md). The app may use 20
 database connections at the same time; change it with `DB_POOL_SIZE` in `.env`.
 
-### 4. Stop and clean up
+### Stop and clean up
 ```sh
 docker compose stop      # pause, keep containers and data
 docker compose down      # remove containers, keep data in volumes
