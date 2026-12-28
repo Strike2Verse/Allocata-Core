@@ -1,35 +1,23 @@
 # Allocata Core
 
-A high-concurrency allocation engine, built around event ticketing.
-When a sale opens and thousands of buyers click at once, it gives each
-seat to exactly one buyer, holds it for 10 minutes during checkout,
-moves unpaid seats to a fair waitlist, delivers every event reliably
-and records every payment in a balanced double-entry ledger.
+A learning project: a seat booking backend built with Java and Spring Boot.
+When many buyers click at once, each seat goes to one buyer only and is held for
+10 minutes. A free seat goes to the next buyer on a waitlist, and each payment is
+recorded in a balanced double-entry ledger. All data and payments are fake.
 
-> This describes the goal. See [Status](#status) for what is built today.
+It was tested with 1000 buyers and 5 seats: exactly 5 got one. The speed target
+was [not reached](#speed-test-results).
 
-## Problem Statement
-
-When thousands of buyers try to get the same seats at the same moment, naive
-ticketing systems break in predictable ways. Allocata Core is built to handle
-each one:
+## Problems it deals with
 
 | Problem | What goes wrong | Approach |
 |---------|-----------------|----------|
-| Double booking | Two buyers both see "1 seat left" and both pay | Atomic check-and-claim in a Redis Lua script |
-| Dual write | The order is saved but the "ticket confirmed" event is lost in a crash | Transactional outbox with a relay |
-| Cascading failure | A slow payment or email provider blocks every checkout | Circuit breaker, retries and a dead-letter queue |
-| Money drift | Concurrent payments and refunds collide or double-charge | Immutable double-entry ledger |
+| Double booking | Two buyers both see "1 seat left" and both get it | Atomic check-and-claim in a Redis Lua script |
+| Dual write | The order is saved but its event is lost in a crash | Transactional outbox with a relay |
+| Failing service | A broken message provider is called again and again | Circuit breaker, retries and a dead-letter queue |
+| Money drift | Payments made at the same time leave wrong totals | Append-only double-entry ledger |
 | Retry duplicates | A buyer double-clicks "Pay" and is charged twice | Idempotency-Key header |
 | Overload | A bot floods the API when the sale opens | Rate limiting and connection pooling |
-
-**Example:** 5,000 seats go on sale at 10:00 and 50,000 buyers click at
-once. Each seat goes to exactly one buyer and is held for 10 minutes during
-checkout. Unpaid seats are released to the next buyer on the waitlist.
-
-> This list reflects the current scope. It will evolve as the project
-> develops: new problems may be added, approaches refined, and items
-> removed if they stop adding value.
 
 ## Architecture
 
@@ -74,7 +62,7 @@ The main choices, with the other options and what each one costs:
 - [Write the circuit breaker by hand](docs/adr/0005-hand-written-circuit-breaker.md)
 
 ## Tech Stack
-Java 21 · Spring Boot · PostgreSQL 16 · Redis 7 · RabbitMQ · PgBouncer · Docker Compose
+Java 21 · Spring Boot · PostgreSQL 16 · Redis 7 · RabbitMQ · PgBouncer · Docker Compose · Next.js (dashboard)
 
 ## Quick start
 You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) (or
@@ -263,11 +251,8 @@ another demo buyer (`arena-buyer2`) and new `Idempotency-Key` values.
 ### API documentation
 With the app running, open http://localhost:8080/swagger-ui.html to read and try
 the endpoints. Log in with `POST /auth/login`, then paste the token into
-**Authorize**. To have users to log in with, start the app with the `demo` profile
-(`./mvnw spring-boot:run -Dspring-boot.run.profiles=demo`, with the property in
-quotes on PowerShell). It loads fake users such as `arena-admin@example.com` and
-`arena-buyer1@example.com`, all with the password `demo-password`. The page needs
-no login, so set `API_DOCS_ENABLED=false` on a public server.
+**Authorize**. The page needs no login, so set `API_DOCS_ENABLED=false` on a
+public server.
 
 Every response has the same shape. A failure carries one of these codes:
 
@@ -334,50 +319,25 @@ not been found. All runs are in
   between test classes.
 
 ## Status
-Under active development, built step by step in phases.
+All 44 phases are done, except two that were skipped because earlier phases had
+covered most of them. What is built:
 
-**Current phase:** Phase 43 (decision records) is complete. Built and
-tested so far:
-- the database schema (tenants, users, events, seats, holds, orders, waitlist,
-  outbox and ledger), with its booking and ledger rules enforced by the database
-- one API response and error format, with correlation and trace ids
-- password login with a signed token (JWT), the tenant taken from the token, and
-  admin-only routes
-- endpoints to create and read events and seats, with input validation,
-  pagination and sorting, where one organizer cannot see another's data
-- API documentation with OpenAPI and Swagger UI
-- the free seats of events on sale, copied into Redis when the app starts
-- an atomic Redis Lua claim script and Java caller that let at most one buyer
-  claim a seat under concurrency
-- an endpoint where a buyer holds a seat, saved in PostgreSQL as the durable record
-- race tests where 1000 buyers ask for 5 seats at once and exactly 5 get one
-- an `Idempotency-Key` header on the hold endpoint, so a repeated request runs only once and gets the same answer
-- hold expiry: a hold not bought within 10 minutes ends, and another buyer can take the seat
-- one list of allowed status changes, and admin endpoints to put an event on sale and to close it
-- checkout (`POST /orders`) turns a hold into a pending order, and `POST /holds/{id}/release` gives a hold back; an expired hold cancels its order
-- a rate limit per IP address (100 requests a minute, 10 login attempts a minute), counted in Redis, that lets requests through if Redis fails
-- a k6 speed test: 1000 buyers go for 5 seats at once, and exactly 5 get one in every run. The speed target (hold p95 under 150 ms) is not reached on a 2-core laptop; the last run (a single run) measured 287 ms, and all runs are in [docs/benchmarks](docs/benchmarks/contention-burst.md)
-- an outbox: every hold, hold ending and order writes an event in the same database transaction as the change, so news of a change cannot be lost
-- an outbox relay that sends the waiting events in batches every 5 seconds, so two relays never take the same event; a failed send waits longer each time and is given up on after five tries
-- RabbitMQ: the relay publishes each event to an exchange and waits for RabbitMQ to confirm it, and a consumer reads it from a queue. A message that fails is tried again up to five times with growing waits and then goes to a dead-letter queue, and an event that arrives twice is handled once. The consumer logs each event and acts on some of them (the waitlist and the notifications below)
-- a waitlist: a buyer joins the line of a sold out event (`POST /events/{eventId}/waitlist`) and sees their place (`GET /events/{eventId}/waitlist/me`), first come, first served. When a hold ends, the buyer who waited longest is promoted (through the outbox, RabbitMQ and the consumer) and the freed seat is held for them for a claim window (48 hours by default). They see the status `PROMOTED` with the hold, and check out with it. A buyer who lets the window pass becomes `EXPIRED` and the seat goes to the next buyer
-- a circuit breaker, written by hand: when more than half of the last 20 calls to a service failed, it refuses calls at once for 30 seconds, then lets one test call (the canary) through, and closes if it works. The numbers are settings (`allocata.breaker.*`), breakers are made by name, and every change of state is logged without any data. The notification sender uses it
-- notifications: when a buyer is promoted from the waitlist, a message is sent through a fake provider (no real email or SMS service is called), behind the circuit breaker. A message that cannot be sent is tried again with the retries above and then goes to the dead-letter queue
-- a double-entry ledger: a payment is posted as a debit and a credit that add up to zero, a balance is worked out by adding up entries and never stored, and a mistake is fixed by a reversal that can be done once, never by an edit. The database blocks edits and unbalanced transactions, and a test with many threads checks that the ledger stays balanced
-- charges: a buyer pays an order with `POST /ledger/charges` (pretend payment, no card or provider). The order becomes PAID, the seat SOLD, and the ledger records the price, all in one database transaction. The `Idempotency-Key` is required and kept in PostgreSQL, so a repeat gets the same charge back (200) and never charges twice. An admin reads the balance of each account and the total, which must be 0, with `GET /ledger/balance`. A paid buyer still cannot hold a second seat after a restart, and tests with 100 buyers paying at once, 10 requests with one key, and a payment racing the end of its hold check that the money and the seats stay consistent
-- a daily settlement job: every day that is over, for every tenant, the charges of the day are added up and a platform fee (5 percent by default, a setting) is posted to the ledger as a debit on `TICKET_REVENUE` and a credit on `PLATFORM_FEE`, so the ledger still adds up to zero. A settlement table keeps one row per tenant and day, so a day is settled once even if the job runs twice or in two places at once, and days missed while the app was down are settled by the next run. Today is never settled, and the log shows counts only
-- reconciliation: a check compares the ledger of each tenant with its charges, settlements and paid orders (the ledger adds up to zero, the cash and revenue balances match the charges, each charge and each settlement has exactly its ledger rows, each settlement's sum matches the charges of its day, and each paid order has one charge of its price). It reads in one consistent snapshot and only reports; it never fixes anything. A job runs it every hour and logs each difference as a warning with the tenant id, the check and the amounts, and no personal data. An admin can run it for their own tenant with `GET /ledger/reconciliation`
-- logs as JSON, one object per line, with a correlation id and trace id that follow a request through the outbox and RabbitMQ to the consumer; each scheduled job run has an id of its own
-- a live stream of events for admins (`GET /telemetry/events`, Server-Sent Events), each admin seeing only their own tenant
-- a dashboard in `ui/` (Next.js) where an admin logs in and watches live events, free seats, active holds, the queue counts and the notification breaker, and can switch faults on and off
-- chaos testing: in the `chaos` profile an admin can slow or pause the consumer, pause the relay or make notifications fail for a limited time
-- a column rename done by expand and contract (`events.venue` to `venue_name`, migrations `V26` to `V29`): add the new column, copy the values, move the reads, then the writes, and drop the old column, so each version of the app works next to the one before it. It shows the pattern; a release without downtime was not tried
-- GitHub Actions running the tests on pull requests, and on `main` when `pom.xml` changes
+- **Booking:** events and seats, a 10 minute hold, checkout, pretend payment,
+  hold expiry and a first come, first served waitlist
+- **Accounts:** login with a signed token, buyer and admin roles, and each
+  organizer sees only their own data
+- **Reliability:** outbox, RabbitMQ with retries and a dead-letter queue, a
+  circuit breaker and idempotency keys
+- **Money:** a double-entry ledger, a daily platform fee and an hourly check of
+  the ledger against the charges
+- **Watching it:** JSON logs, a live event stream, a small dashboard and chaos
+  testing
+- **Quality:** tests on real PostgreSQL, Redis and RabbitMQ containers, run by
+  GitHub Actions on pull requests
 
-Refunds, a message to the buyer when an order is paid, and a real email or SMS provider are not built yet.
-
-The full checklist, the current step and the decisions made along the way
-live in [docs/PROGRESS.md](docs/PROGRESS.md).
+Refunds, a message when an order is paid and a real email or SMS provider are not
+built. The full checklist and the decisions made along the way are in
+[docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## License
 MIT. See [LICENSE](LICENSE).
