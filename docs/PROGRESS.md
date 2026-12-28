@@ -41,7 +41,7 @@
 - Phase 39 complete
 - Phase 40 skipped (see below)
 - Phase 41 skipped (see below)
-- Next: plan Phase 42
+- Next: Phase 42, step 1 (run the speed test)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -393,6 +393,11 @@ Skipped on purpose. The phase asked for a container test setup and full flow tes
 
 ## Phase 41: CI (skipped)
 Skipped on purpose. The phase asked for a build and test workflow with containers, which earlier phases already added (`.github/workflows/ci.yml`, run on pull requests), and for a status badge in the README, which was left out. Not solved by skipping: CI does not type check or build the dashboard in `ui/`, so that is checked by hand, and the tests run on `main` only when `pom.xml` changes.
+
+## Phase 42: Final benchmark
+The speed test was last run before much of the app was built, so its numbers may no longer be true. Run it again on the whole stack and write down what comes out, whether it is better or worse. The rule that must hold is correctness: 1000 buyers go for 5 seats and exactly 5 get one. The speed target (hold p95 under 150 ms) was not reached before and may not be now. The test needs an empty database, so the local fake data is deleted first.
+- [ ] Run the speed test: empty database, the app with the `bench` profile, k6 with 1000 buyers and 5 seats, then check the database and Redis
+- [ ] Write the results in `docs/benchmarks` and the README, with the machine and the date, and tick this list
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
