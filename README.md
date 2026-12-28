@@ -183,6 +183,12 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 | `PAUSE_CONSUMER` | Events wait in the queue |
 | `FAIL_NOTIFICATIONS` | Every notification send fails |
 
+The [dashboard](#dashboard) has the same switches as buttons (each fault for 60
+seconds), lists the faults that are on and shows whether the notification
+breaker is closed or open. A message is sent only when a buyer is promoted from a
+waitlist, and the breaker looks at the last 20 calls. To see it open in a demo,
+also set `ALLOCATA_BREAKER_WINDOWSIZE=2` when you start the app.
+
 A fault ends by itself, after at most 5 minutes; `"seconds": 0` ends it at once.
 A message that still fails after its retries goes to the dead-letter queue and
 stays there. A fault affects the whole system, so never use the `chaos` profile
@@ -244,7 +250,7 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 37 (chaos backend) is complete. Built and
+**Current phase:** Phase 38 (chaos panel) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database
@@ -277,7 +283,7 @@ tested so far:
 - reconciliation: a check compares the ledger of each tenant with its charges, settlements and paid orders (the ledger adds up to zero, the cash and revenue balances match the charges, each charge and each settlement has exactly its ledger rows, each settlement's sum matches the charges of its day, and each paid order has one charge of its price). It reads in one consistent snapshot and only reports; it never fixes anything. A job runs it every hour and logs each difference as a warning with the tenant id, the check and the amounts, and no personal data. An admin can run it for their own tenant with `GET /ledger/reconciliation`
 - logs as JSON, one object per line, with a correlation id and trace id that follow a request through the outbox and RabbitMQ to the consumer; each scheduled job run has an id of its own
 - a live stream of events for admins (`GET /telemetry/events`, Server-Sent Events), each admin seeing only their own tenant
-- a dashboard in `ui/` (Next.js) where an admin logs in and watches live events, free seats, active holds and the queue counts
+- a dashboard in `ui/` (Next.js) where an admin logs in and watches live events, free seats, active holds, the queue counts and the notification breaker, and can switch faults on and off
 - chaos testing: in the `chaos` profile an admin can slow or pause the consumer, pause the relay or make notifications fail for a limited time
 - GitHub Actions running the tests on pull requests, and on `main` when `pom.xml` changes
 

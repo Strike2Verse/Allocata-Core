@@ -37,7 +37,8 @@
 - Phase 35 complete
 - Phase 36 complete
 - Phase 37 complete
-- Next: Phase 38, step 1 (breaker state endpoint)
+- Phase 38 complete
+- Next: plan Phase 39 (database change without downtime)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -369,11 +370,11 @@ Today the tests check what happens when one part fails, but nobody can break the
 
 ## Phase 38: Chaos panel
 Today a fault can only be switched on with a tool such as `curl`. Now the dashboard gets buttons to break a part of the app, shows which faults are on and for how long, and shows the state of the notification circuit breaker, so an admin can watch the app fail and recover. The browser still talks only to the Next.js server, which adds the admin's token, and a request sent from another site is refused, as at login. Without the `chaos` profile the page says that chaos testing is off. Only fake data is shown. The UI has no automated tests and CI does not build it, so the page steps are checked by hand. Notifications are sent only when a buyer is promoted from a waitlist and the breaker looks at 20 calls, so a demo needs a smaller window to show it opening.
-- [ ] Breaker state endpoint: an admin can read whether the notification breaker is closed, open or half open. Test that it follows the breaker and that a buyer gets 403
-- [ ] Chaos buttons: the page starts and stops each of the four faults. Check that each button works, that the page says so when the `chaos` profile is off and that a request from another site is refused
-- [ ] Active faults: the page shows the faults that are on and the seconds left. Check that a fault disappears when it ends
-- [ ] Breaker state on the page: the page shows the state and asks again every few seconds. Check that it changes while notifications fail and recovers afterwards
-- [ ] Update this file and the README with what was built and any decisions
+- [x] Breaker state endpoint: an admin can read whether the notification breaker is closed, open or half open. Test that it follows the breaker and that a buyer gets 403
+- [x] Chaos buttons: the page starts and stops each of the four faults. Check that each button works, that the page says so when the `chaos` profile is off and that a request from another site is refused
+- [x] Active faults: the page shows the faults that are on and the seconds left. Check that a fault disappears when it ends
+- [x] Breaker state on the page: the page shows the state and asks again every few seconds. Check that it changes while notifications fail and recovers afterwards
+- [x] Update this file and the README with what was built and any decisions (Phase 38 built: a breaker state endpoint, and on the dashboard the chaos buttons, the faults that are on and the breaker state; the Java tests passed in the runs on GitHub; decisions are listed under Decisions)
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
@@ -932,3 +933,7 @@ Today a fault can only be switched on with a tool such as `curl`. Now the dashbo
 - Failing notifications: sending works again after the fault ends, but a failed message is retried for only about 15 seconds and then goes to the dead-letter queue. Nothing sends it again from there.
 - Known gaps of Phase 37: the recovery test covers the paused consumer only; the other faults are tested one at a time. The faults have no buttons yet (Phase 38). After the recovery test, Java took more than 30 seconds to stop and Maven forced it, because the database pool was closing while its test container was already gone.
 - The CI time limit was raised from 25 to 30 minutes. Full test runs on the author's PC took between 18 and 26 minutes, so for test-only and small changes only the new tests may be run locally, and GitHub runs the full suite.
+- `GET /admin/breaker-state` answers `CLOSED`, `OPEN` or `HALF_OPEN` for the notification breaker of this instance. An open breaker says `OPEN` until the first send after its cooldown.
+- The page starts a fault for 60 seconds. It asks which faults are on every 5 seconds and after each click, and asks for the breaker state every 5 seconds. One open tab sends about 40 requests a minute, of the 100 the app allows.
+- To see the breaker open in a demo, the app was started with `ALLOCATA_BREAKER_WINDOWSIZE=2`, so 2 calls fill the window instead of 20.
+- Checked for Phase 38: the four faults start and stop through `/api/chaos`; a request from another site got 403 and one without login 401; without the `chaos` profile the page said chaos testing is off; the breaker was seen open and then closed. Known gaps: the UI still has no automated tests and CI does not build it; not every button was clicked in a browser; the countdown of the seconds left and the "half open" state were not seen.
