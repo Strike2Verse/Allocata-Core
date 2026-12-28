@@ -374,7 +374,7 @@ The decisions are listed in this file, but not what else could have been chosen 
 - [x] Link the records from the README and tick this list
 
 ## Phase 44: Final README
-The README is what a visitor reads first. It has a long status list and no diagram. Make it short and useful, and say only what the project really does. Each step is its own PR. The commands in the quick start and the API examples are run once before they are written down, with fake users only.
+The README is what a visitor reads first. It has a long status list and no diagram. Make it short and useful, and say only what the project really does. All steps go on one branch, `docs/repo-readme-final`, with one commit for each step and one PR at the end. The commands in the quick start and the API examples are run once before they are written down, with fake users only.
 - [ ] An architecture diagram: the app, PostgreSQL, Redis, RabbitMQ and the dashboard, and how a hold moves through them
 - [ ] A shorter quick start
 - [ ] API examples: log in, hold a seat, check out and pay
