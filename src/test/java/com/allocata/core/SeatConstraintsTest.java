@@ -140,7 +140,7 @@ class SeatConstraintsTest {
 	private static UUID insertEvent(UUID tenantId, String status) throws SQLException {
 		try (Connection connection = open();
 				PreparedStatement statement = connection.prepareStatement(
-						"INSERT INTO events (tenant_id, name, venue, starts_at, status) "
+						"INSERT INTO events (tenant_id, name, venue_name, starts_at, status) "
 								+ "VALUES (?, 'Test Show', 'Test Hall', now() + interval '30 days', ?) RETURNING id")) {
 			statement.setObject(1, tenantId);
 			statement.setString(2, status);

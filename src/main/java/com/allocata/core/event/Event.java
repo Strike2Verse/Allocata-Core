@@ -29,13 +29,10 @@ public class Event {
 	@Column(nullable = false, columnDefinition = "text")
 	private String name;
 
-	@Column(nullable = false, columnDefinition = "text")
-	private String venue;
-
 	/**
-	 * The new name of the venue column. While the rename is going on, both are written and this one is read.
+	 * The venue. The column is called {@code venue_name}; the old column {@code venue} is no longer written or read.
 	 */
-	@Column(columnDefinition = "text")
+	@Column(nullable = false, columnDefinition = "text")
 	private String venueName;
 
 	@Column(nullable = false, columnDefinition = "timestamptz")
@@ -61,7 +58,6 @@ public class Event {
 	public Event(UUID tenantId, String name, String venue, Instant startsAt) {
 		this.tenantId = tenantId;
 		this.name = name;
-		this.venue = venue;
 		this.venueName = venue;
 		this.startsAt = startsAt;
 		this.status = EventStatus.DRAFT;
