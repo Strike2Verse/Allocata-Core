@@ -32,6 +32,12 @@ public class Event {
 	@Column(nullable = false, columnDefinition = "text")
 	private String venue;
 
+	/**
+	 * The new name of the venue column. While the rename is going on, both are written and {@link #venue} is read.
+	 */
+	@Column(columnDefinition = "text")
+	private String venueName;
+
 	@Column(nullable = false, columnDefinition = "timestamptz")
 	private Instant startsAt;
 
@@ -56,6 +62,7 @@ public class Event {
 		this.tenantId = tenantId;
 		this.name = name;
 		this.venue = venue;
+		this.venueName = venue;
 		this.startsAt = startsAt;
 		this.status = EventStatus.DRAFT;
 		this.createdAt = Instant.now();
