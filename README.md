@@ -32,7 +32,14 @@ checkout. Unpaid seats are released to the next buyer on the waitlist.
 > removed if they stop adding value.
 
 ## Architecture
-_(coming soon)_
+_(diagram coming soon)_
+
+The main choices, with the other options and what each one costs:
+- [Claim seats with a Redis Lua script](docs/adr/0001-seat-claims-in-redis.md)
+- [Send events through a transactional outbox](docs/adr/0002-transactional-outbox.md)
+- [Record money in a double-entry ledger](docs/adr/0003-double-entry-ledger.md)
+- [Use RabbitMQ as the message broker](docs/adr/0004-rabbitmq-as-the-broker.md)
+- [Write the circuit breaker by hand](docs/adr/0005-hand-written-circuit-breaker.md)
 
 ## Tech Stack
 Java 21 · Spring Boot · PostgreSQL 16 · Redis 7 · RabbitMQ · PgBouncer · Docker Compose
@@ -250,7 +257,7 @@ To remove the downloaded images as well, use
 ## Status
 Under active development, built step by step in phases.
 
-**Current phase:** Phase 39 (database change in small steps) is complete. Built and
+**Current phase:** Phase 43 (decision records) is complete. Built and
 tested so far:
 - the database schema (tenants, users, events, seats, holds, orders, waitlist,
   outbox and ledger), with its booking and ledger rules enforced by the database

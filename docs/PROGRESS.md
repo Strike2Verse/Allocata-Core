@@ -42,7 +42,8 @@
 - Phase 40 skipped (see below)
 - Phase 41 skipped (see below)
 - Phase 42 complete
-- Next: Phase 43 (decision records)
+- Phase 43 complete
+- Next: plan Phase 44 (final README)
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -402,12 +403,12 @@ The speed test was last run before much of the app was built, so its numbers may
 
 ## Phase 43: Architecture decision records
 The decisions are listed in this file, but not what else could have been chosen or what each choice costs. Write one short record for each of the main choices in `docs/adr/`: the problem, the choice, the other options, and the cost. A record says only what the project really does, and says so where another option was not tried. All five are written in one PR.
-- [ ] Seat claims with a Redis Lua script instead of database advisory locks
-- [ ] A transactional outbox instead of change data capture
-- [ ] A double-entry ledger
-- [ ] RabbitMQ as the message broker
-- [ ] A hand-written circuit breaker, and how it closes again
-- [ ] Link the records from the README and tick this list
+- [x] Seat claims with a Redis Lua script instead of database advisory locks
+- [x] A transactional outbox instead of change data capture
+- [x] A double-entry ledger
+- [x] RabbitMQ as the message broker
+- [x] A hand-written circuit breaker, and how it closes again
+- [x] Link the records from the README and tick this list
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
