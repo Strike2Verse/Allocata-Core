@@ -1,49 +1,12 @@
 # Progress
 
 ## Current position
-- Phase 2 complete
-- Phase 3 complete
-- Phase 4 complete
-- Phase 5 complete
-- Phase 6 complete
-- Phase 7 complete
-- Phase 8 complete
-- Phase 9 complete
-- Phase 10 complete
-- Phase 11 complete
-- Phase 12 complete
-- Phase 13 complete
-- Phase 14 complete
-- Phase 15 complete
-- Phase 16 complete
-- Phase 17 complete
-- Phase 18 complete
-- Phase 19 complete
-- Phase 20 complete
-- Phase 21 complete
-- Phase 22 complete
-- Phase 23 complete
-- Phase 24 complete
-- Phase 25 complete
-- Phase 26 complete
-- Phase 27 complete
-- Phase 28 complete
-- Phase 29 complete
-- Phase 30 complete
-- Phase 31 complete
-- Phase 32 complete
-- Phase 33 complete
-- Phase 34 complete
-- Phase 35 complete
-- Phase 36 complete
-- Phase 37 complete
-- Phase 38 complete
-- Phase 39 complete
-- Phase 40 skipped (see below)
-- Phase 41 skipped (see below)
-- Phase 42 complete
-- Phase 43 complete
-- Next: plan Phase 44 (final README)
+| Phases | Status |
+|---|---|
+| 1 to 39 | Complete |
+| 40 and 41 | Skipped (see below) |
+| 42 and 43 | Complete |
+| 44 | Next: plan the final README |
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
