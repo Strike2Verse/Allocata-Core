@@ -1,48 +1,12 @@
 # Progress
 
 ## Current position
-- Phase 2 complete
-- Phase 3 complete
-- Phase 4 complete
-- Phase 5 complete
-- Phase 6 complete
-- Phase 7 complete
-- Phase 8 complete
-- Phase 9 complete
-- Phase 10 complete
-- Phase 11 complete
-- Phase 12 complete
-- Phase 13 complete
-- Phase 14 complete
-- Phase 15 complete
-- Phase 16 complete
-- Phase 17 complete
-- Phase 18 complete
-- Phase 19 complete
-- Phase 20 complete
-- Phase 21 complete
-- Phase 22 complete
-- Phase 23 complete
-- Phase 24 complete
-- Phase 25 complete
-- Phase 26 complete
-- Phase 27 complete
-- Phase 28 complete
-- Phase 29 complete
-- Phase 30 complete
-- Phase 31 complete
-- Phase 32 complete
-- Phase 33 complete
-- Phase 34 complete
-- Phase 35 complete
-- Phase 36 complete
-- Phase 37 complete
-- Phase 38 complete
-- Phase 39 complete
-- Phase 40 skipped (see below)
-- Phase 41 skipped (see below)
-- Phase 42 complete
-- Next: Phase 43 (decision records)
+| Phases | Status |
+|---|---|
+| 1 to 39 | Complete |
+| 40 and 41 | Skipped (see below) |
+| 42 and 43 | Complete |
+| 44 | Next: plan the final README |
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -402,12 +366,12 @@ The speed test was last run before much of the app was built, so its numbers may
 
 ## Phase 43: Architecture decision records
 The decisions are listed in this file, but not what else could have been chosen or what each choice costs. Write one short record for each of the main choices in `docs/adr/`: the problem, the choice, the other options, and the cost. A record says only what the project really does, and says so where another option was not tried. All five are written in one PR.
-- [ ] Seat claims with a Redis Lua script instead of database advisory locks
-- [ ] A transactional outbox instead of change data capture
-- [ ] A double-entry ledger
-- [ ] RabbitMQ as the message broker
-- [ ] A hand-written circuit breaker, and how it closes again
-- [ ] Link the records from the README and tick this list
+- [x] Seat claims with a Redis Lua script instead of database advisory locks
+- [x] A transactional outbox instead of change data capture
+- [x] A double-entry ledger
+- [x] RabbitMQ as the message broker
+- [x] A hand-written circuit breaker, and how it closes again
+- [x] Link the records from the README and tick this list
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
