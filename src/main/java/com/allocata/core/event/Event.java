@@ -30,7 +30,7 @@ public class Event {
 	private String name;
 
 	/**
-	 * The venue. The column is called {@code venue_name}; the old column {@code venue} is no longer written or read.
+	 * The venue, in the column {@code venue_name}.
 	 */
 	@Column(nullable = false, columnDefinition = "text")
 	private String venueName;
