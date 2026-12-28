@@ -6,7 +6,7 @@
 | 1 to 39 | Complete |
 | 40 and 41 | Skipped (see below) |
 | 42 and 43 | Complete |
-| 44 | Next: plan the final README |
+| 44 | Next: the final README |
 
 ## Phase 1: Workstation, Git and project skeleton
 - [x] Checked tools: Java 21.0.12.1 (Temurin), Docker 29.9.2, Git 2.38.1, Node 20.11.1, VS Code 1.143.1
@@ -372,6 +372,15 @@ The decisions are listed in this file, but not what else could have been chosen 
 - [x] RabbitMQ as the message broker
 - [x] A hand-written circuit breaker, and how it closes again
 - [x] Link the records from the README and tick this list
+
+## Phase 44: Final README
+The README is what a visitor reads first. It has a long status list and no diagram. Make it short and useful, and say only what the project really does. All steps go on one branch, `docs/repo-readme-final`, with one commit for each step and one PR at the end. The commands in the quick start and the API examples are run once before they are written down, with fake users only.
+- [ ] An architecture diagram: the app, PostgreSQL, Redis, RabbitMQ and the dashboard, and how a hold moves through them
+- [ ] A shorter quick start
+- [ ] API examples: log in, hold a seat, check out and pay
+- [ ] The speed test result, including the missed target, and what to improve next
+- [ ] Shorten the status list, fix the opening text and tick this list
+- [ ] Tag `v1.0.0`
 
 ## Decisions
 - The repo already existed on GitHub (Strike2Verse/Allocata-Core) with an MIT license.
